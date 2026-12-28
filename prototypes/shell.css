@@ -1,0 +1,79 @@
+:root{--bg:#dde4e6;--panel:#f6f9f9;--ink:#17262b;--soft:#51656c;--line:#b9c6ca;--like:#b8175a}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;font:16px/1.5 Onest,system-ui,sans-serif;color:var(--ink);min-height:100vh}
+p,h1,h2,h3,dl,dd,ul{margin:0;padding:0}
+ul{list-style:none}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid #1a6dff;outline-offset:2px}
+.top{display:flex;align-items:center;gap:28px;padding:12px 28px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font-weight:700;font-size:18px;color:inherit;text-decoration:none}
+.modes{display:flex;gap:4px}
+.modes a{padding:7px 14px;color:var(--soft);text-decoration:none;font-weight:500;border-radius:6px}
+.modes a:hover{color:var(--ink);background:#e6edee}
+.modes a[aria-current]{background:var(--ink);color:#fff}
+.liked-count{margin-left:auto;color:var(--soft);font-size:15px}
+
+/* Сцена завжди 1280×760 і масштабується під рамку */
+.frame{position:relative;width:100%;aspect-ratio:1280/760;overflow:hidden;background:#fff}
+.stage{position:absolute;left:0;top:0;width:1280px;height:760px;transform-origin:0 0;overflow:hidden}
+.stage svg{display:block}
+.stage svg text{user-select:none}
+.stage [data-wt]{cursor:pointer}
+.stage button{border:0;background:none;padding:0;text-align:left}
+.stage dt{font-weight:400}
+.stage .d-path{overflow-wrap:anywhere}
+
+/* Усі варіанти */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:30px 24px;padding:28px}
+.what{grid-column:span 2;display:grid;grid-template-columns:1fr 1.15fr;gap:28px;align-items:center;padding-right:12px}
+.what h1{font-size:34px;line-height:1.15;font-weight:600;letter-spacing:-.02em;margin-bottom:14px;text-wrap:balance}
+.what p{max-width:46ch}
+.what p+p{margin-top:10px;color:var(--soft)}
+.what svg{width:100%;height:auto}
+.tile{position:relative}
+.tile .open{display:block;width:100%;padding:0;border:0;background:none;text-align:left}
+.tile .frame{border-radius:4px;outline:1px solid var(--line)}
+.tile .open:hover .frame{outline:3px solid var(--ink)}
+.tile .cap{display:flex;gap:10px;align-items:baseline;font-size:19px;line-height:1.25;font-weight:600}
+.tile .cap b{font-weight:600;color:var(--soft);min-width:1.3em}
+.tile .idea{color:var(--soft);font-size:15px;margin-top:6px;max-width:56ch}
+.like{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:5px 12px;font-size:14px;font-weight:500}
+.like:hover{border-color:var(--like);color:var(--like)}
+.like[aria-pressed=true]{background:var(--like);border-color:var(--like);color:#fff}
+.tile .bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}
+.tile .like{flex:none}
+
+/* Розділи галереї */
+.sec{font-size:23px;font-weight:600;padding:26px 28px 0;letter-spacing:-.01em}.sec+.grid{padding-top:16px;padding-bottom:10px}
+.intro{display:grid;grid-template-columns:1.25fr 1fr;gap:40px;padding:30px 28px 6px;align-items:end}
+.intro h1{font-size:34px;line-height:1.15;font-weight:600;letter-spacing:-.02em;margin-bottom:10px}.intro p{font-size:16px;max-width:68ch}.intro h2{font-size:16px;font-weight:600;margin-bottom:10px}.intro .legend{font-size:15px}
+
+/* Підказка */
+.tip{position:fixed;z-index:50;max-width:330px;background:#10182a;color:#fff;border-radius:6px;padding:11px 14px;font-size:14px;line-height:1.4;pointer-events:none}
+.tip b{font-size:15.5px;font-weight:600}.tip p{margin-top:3px;color:#d5dcea;overflow-wrap:anywhere}
+
+/* По одному */
+.one{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:26px;padding:16px 28px 28px;max-width:1900px;margin:auto}
+.pager{grid-column:1/-1;display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.pager button,.pick button{min-width:38px;height:36px;border:1px solid transparent;background:none;border-radius:6px;font-weight:500;color:var(--soft);position:relative}
+.pager button:hover,.pick button:hover{background:#cfd9dc;color:var(--ink)}
+.pager [aria-current],.pick [aria-current]{background:var(--ink)!important;color:#fff!important}
+.pager .liked::after,.pick .liked::after{content:"";position:absolute;right:4px;top:4px;width:7px;height:7px;border-radius:50%;background:var(--like)}
+.pager .step{padding:0 14px;border-color:var(--line);background:var(--panel)}
+.one .frame{width:min(100%,calc((100vh - 150px)*1280/760));min-width:min(100%,620px);border-radius:4px}
+.side h2{font-size:27px;line-height:1.15;font-weight:600;letter-spacing:-.01em;margin-bottom:8px}
+.side h3{font-size:15px;font-weight:600;margin:20px 0 5px}
+.side li{padding:3px 0;font-size:15px;line-height:1.4}
+.side .like{margin-top:22px;padding:9px 16px;font-size:15px}
+.side .try{margin-top:20px;font-size:14px;color:var(--soft)}
+
+/* Порівняти */
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:22px;padding:18px 28px 28px}
+.compare h2{font-size:22px;font-weight:600;margin:12px 0 2px}
+.compare .pick{display:flex;flex-wrap:wrap;gap:2px;margin-bottom:10px}
+.compare .pm{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:10px;font-size:15px}
+.compare .pm b{font-weight:600}
+@media(max-width:1050px){.one{grid-template-columns:1fr}.one .frame{width:100%}}
+@media(max-width:900px){.intro{grid-template-columns:1fr}.what{grid-column:auto;grid-template-columns:1fr}.compare{grid-template-columns:1fr}.liked-count{margin-left:0}}
+@media(max-width:600px){.top,.grid,.one,.compare{padding-left:14px;padding-right:14px}.modes a{padding:7px 9px}}
