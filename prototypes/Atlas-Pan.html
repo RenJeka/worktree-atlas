@@ -1,0 +1,85 @@
+<!doctype html><html lang=uk><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Worktree Atlas • Розвилка • Кав’ярня</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d1018;color:#f4f5fe;font:clamp(14px,1vw,19px)/1.45 system-ui;--line:#293140;--dim:#a1acc0;--mint:#5ce6bc}header,nav,footer,.row{display:flex;align-items:center;gap:1em}header,nav,footer{padding:0 2.4vw}header{height:4.6em;border-bottom:1px solid var(--line)}header b{font-size:1.25em}em{font-style:normal;color:var(--mint)}small,span{color:var(--dim)}small{font-size:.87em}button{background:#191f2b;color:inherit;border:1px solid #353e50;border-radius:9px;padding:.6em 1em;font:inherit;cursor:pointer}button:hover,button:focus-visible{outline:2px solid white}button:disabled{opacity:.45;cursor:default}nav{height:5.4em}h1{font-size:1.55em;letter-spacing:-.03em}i{margin-left:auto}main{margin:0 2.4vw;overflow:auto;border:1px solid var(--line);border-radius:18px;background:radial-gradient(ellipse at 75% 65%,#31245b40,transparent 55%),radial-gradient(#252b39 .8px,transparent 1px) 0 0/19px 19px,#101520}
+#map{min-width:1130px;height:max(38em,calc(100dvh - 16.5em));position:relative}svg.graph{position:absolute;width:100%;height:100%;fill:none;stroke-width:4}path{vector-effect:non-scaling-stroke}code{font: .94em monospace}.node,.tree,.free,.axis{position:absolute}.node{transform:translate(-50%,-50%);width:1.5em;height:1.5em;padding:0;border:4px solid var(--c);background:#101520;border-radius:50%}.node:after{content:attr(data-label);position:absolute;top:2em;left:50%;white-space:pre;transform:translateX(-50%);font-size:.95em;line-height:1.7}.node:before{content:attr(data-id);position:absolute;bottom:1.8em;left:50%;transform:translateX(-50%);font: .94em monospace;color:var(--c)}.node.hot{box-shadow:0 0 0 7px #ffffff16;background:var(--c)}.tree,.free{transform:translateY(-50%);background:#191f2b;border:1px solid #414b5d;border-radius:15px;padding:1em 1.25em;text-align:left;width:23%;box-shadow:0 10px 26px #0002}.tree.focus{border-color:var(--c);background:linear-gradient(115deg,color-mix(in srgb,var(--c) 13%,#141927),#191d2c);box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 9%,transparent)}.tree b{font-size:1.26em}.tree code{display:block;margin:.65em 0;color:var(--c)}.tree strong{color:var(--c);font-size:.83em}.tree .row{gap:.55em}.files{border-top:1px solid #ffffff25;margin-top:.7em;padding-top:.5em;line-height:1.7}.free{width:auto;white-space:nowrap;color:#ffc174}.axis{left:2%;top:4%;letter-spacing:.1em;font-size:.83em;color:var(--dim)}footer{min-height:6em}footer button{background:var(--mint);color:#101520;font-weight:650}#info{color:var(--dim)}.chip{border-radius:20px;padding:.35em .9em;background:#202836;font-size:.9em}dialog{max-width:480px;background:#191f2b;color:white;border:1px solid #555d70;border-radius:15px;padding:2em}dialog::backdrop{background:#0009} @media(max-width:950px){header,nav,footer{flex-wrap:wrap;height:auto;padding:12px;gap:8px}nav h1{width:100%;margin:0}.chip{display:none}}
+#active,.tree[aria-current=true] strong{background:var(--lit);color:#0b1020;border-radius:8px;font-weight:800;padding:.45em .8em}
+.tree[aria-current=true]{background:linear-gradient(120deg,color-mix(in srgb,var(--lit) 29%,#111627),#191c2c);border:3px solid var(--lit);box-shadow:0 0 0 6px color-mix(in srgb,var(--lit) 14%,transparent),0 0 48px color-mix(in srgb,var(--lit) 27%,transparent)}
+.tree[aria-current=false].focus{background:#222936;border:1px dashed white;box-shadow:none}
+.graph path:not(.lit){opacity:.56}
+.graph .lit{stroke-width:7;filter:drop-shadow(0 0 5px var(--lit))}
+.graph .lit[stroke-dasharray]{stroke-width:4}
+.node.hot{background:white;box-shadow:0 0 0 6px #111524,0 0 0 9px var(--lit),0 0 30px 9px var(--lit)}
+.node.hot:before{font-weight:800;background:var(--lit);color:#101520;padding:.2em .5em;border-radius:5px;bottom:2em}
+.node:after,.node:before{background:#101520;padding:0 .25em;border-radius:5px}
+footer button{background:var(--lit)}
+main{position:relative;height:max(360px,calc(100dvh - 16.5em));overflow:clip;cursor:grab;touch-action:none;user-select:none}main.drag,main.drag *{cursor:grabbing}#map{position:absolute;inset:0;transform-origin:0 0;min-width:0;height:auto}nav{gap:.65em}#reset{font-variant-numeric:tabular-nums;min-width:5em}@media(max-width:1150px){.chip{display:none}}
+</style><body>
+<header><b><em>◈</em> Worktree Atlas</b><span> / </span>Кав’ярня <span class=chip>Демо</span><i></i><em id=active></em><button onclick="guide.showModal()">Як читати граф?</button></header>
+<nav><h1>A6　Розвилка</h1><span class=chip>Тягни фон · коліщатко змінює масштаб</span><i></i><button onclick="selectFolder(here);centerActive()">◎ Активна папка</button><button onclick="fitAll()">Весь граф</button><button onclick="zoom(-1)">−</button><button id=reset onclick="zoom(0)">100%</button><button onclick="zoom(1)">＋</button></nav>
+<main tabindex="0" aria-label="Граф. Переміщення стрілками, Home для огляду"><div id=map></div></main><footer><b id=title></b><div id=info aria-live=polite></div><i></i><button id=go onclick="here=sel;render()"></button></footer>
+<dialog id=guide><b>Від спільної бази до гілок</b><p>Перетягуй фон або рухайся стрілками. Коліщатко наближає точку під курсором. Home повертає весь граф.</p><p>Кола — коміти. Суцільні лінії показують історію, пунктир веде до папки або назви вільної гілки.</p><p>Кожна папка має власний HEAD. У ./review він указує прямо на коміт. M означає змінений файл, ? — новий файл, який Git ще не відстежує.</p><p>Натисни коміт для деталей або папку для огляду. Перехід змінює лише фокус демо. Локальні зміни лишаються у своїй папці.</p><button onclick="guide.close()">Зрозуміло</button></dialog>
+<script>
+const dirs=['./site','./cart','./review'],branches=['main','cart',''],mint='#5ce6bc',purple='#bb9aff',gold='#ffc174',blue='#95b9ef',colors=[mint,purple,blue]
+const points=[[32,22,mint,'f30a12c','Ціна 90 ₴'],[67,72,purple,'b71dd04','Ціна 85 ₴'],[34,72,blue,'aa041fb','Базове меню'],[34,46,mint,'d7e4b98','Оновити меню'],[51,72,purple,'b6a1d20','Додати кошик'],[15,42,gold,'ce84ae1','Інструкція']]
+let sel=1,here=1,z=1
+const view=document.querySelector('main')
+let x=0,y=0,fit=1,drag=null
+function paint(){
+ const w=view.clientWidth,h=view.clientHeight
+ x=Math.min(w*.55,Math.max(w*.45-map.offsetWidth*z,x))
+ y=Math.min(h*.55,Math.max(h*.45-map.offsetHeight*z,y))
+ map.style.transform='translate('+x+'px,'+y+'px) scale('+z+')'
+ reset.textContent=Math.round(z*100)+'%'
+ view.style.backgroundPosition='center,'+x+'px '+y+'px'
+}
+function fitAll(){
+ const w=view.clientWidth,h=view.clientHeight
+ map.style.width=Math.max(w,1130)+'px'
+ map.style.height=Math.max(h,parseFloat(getComputedStyle(map).fontSize)*38)+'px'
+ z=fit=Math.min(w/map.offsetWidth,h/map.offsetHeight)
+ x=(w-map.offsetWidth*z)/2;y=(h-map.offsetHeight*z)/2;paint()
+}
+function zoom(n,u=view.clientWidth/2,v=view.clientHeight/2){
+ if(!n)return fitAll()
+ const next=Math.min(3,Math.max(fit*.6,z*Math.pow(1.2,n)))
+ x=u-(u-x)*next/z;y=v-(v-y)*next/z;z=next;paint()
+}
+function centerActive(){
+ const r=map.querySelector('.tree[aria-current=true]').getBoundingClientRect(),b=view.getBoundingClientRect()
+ z=Math.min(z,view.clientWidth*z/(r.width+32),view.clientHeight*z/(r.height+32))
+ paint()
+ const a=map.querySelector('.tree[aria-current=true]').getBoundingClientRect()
+ x+=b.left+b.width/2-a.left-a.width/2;y+=b.top+b.height/2-a.top-a.height/2;paint()
+}
+view.addEventListener('wheel',e=>{
+ if(e.ctrlKey||e.metaKey||!e.deltaY)return
+ e.preventDefault()
+ const b=view.getBoundingClientRect()
+ zoom(-Math.sign(e.deltaY)*Math.min(1,Math.abs(e.deltaY)*(e.deltaMode?32:1)/90),e.clientX-b.left-view.clientLeft,e.clientY-b.top-view.clientTop)
+},{passive:false})
+view.onpointerdown=e=>{
+ if(!e.isPrimary||e.button!==0||e.target.closest('button'))return
+ view.focus({preventScroll:true});view.setPointerCapture(e.pointerId)
+ drag=[e.clientX-x,e.clientY-y,e.pointerId];view.classList.add('drag')
+}
+view.onpointermove=e=>{if(drag&&drag[2]===e.pointerId){x=e.clientX-drag[0];y=e.clientY-drag[1];paint()}}
+view.onlostpointercapture=()=>{drag=null;view.classList.remove('drag')}
+view.onkeydown=e=>{
+ const d={ArrowLeft:[70,0],ArrowRight:[-70,0],ArrowUp:[0,70],ArrowDown:[0,-70]}[e.key]
+ if(d){e.preventDefault();x+=d[0];y+=d[1];paint()}
+ if(e.key==='Home'){e.preventDefault();fitAll()}
+}
+new ResizeObserver(fitAll).observe(view)
+function selectFolder(i){sel=i;render();document.querySelector('.focus').focus({preventScroll:true})}
+function render(){
+document.body.style.setProperty('--lit',colors[here])
+let path=(d,c,dash=false)=>'<path class="'+(c==colors[here]?'lit':'')+'" d="'+d+'" stroke="'+c+'" '+(dash?'stroke-dasharray="6 6" stroke-width="2"':'')+'/>'
+map.innerHTML='<div class=axis>СПІЛЬНА БАЗА　 /　 ТРИ ГІЛКИ</div><svg class=graph viewBox="0 0 1000 500" preserveAspectRatio="none">'+path('M340 360 C320 207 228 210 150 210',gold)+path('M150 167V100',gold,true)+path('M340 360 C400 328 340 275 340 230 S320 175 320 110',mint)+path('M320 110H400',mint,true)+path('M340 360H670',purple)+path('M670 360H740',purple,true)+path('M340 360H260',blue,true)+'</svg><div class=free style="top:20%;left:15%;transform:translate(-50%,-50%)">docs　<small>без папки</small></div>'+points.map(([x,y,c,id,label],i)=>'<button class="node '+(i==here?'hot':'')+'" aria-label="'+label+'" data-id="'+id+'" data-label="'+label+'" style="left:'+x+'%;top:'+y+'%;--c:'+c+'" onclick="inspectCommit('+i+')"></button>').join('')+dirs.map((d,i)=>'<button aria-current="'+(here==i)+'" class="tree '+(sel==i?'focus':'')+'" style="--c:'+colors[i]+';left:'+[40,74,3][i]+'%;top:'+ [22,72,72][i]+'%" onclick="selectFolder('+i+')"><div class=row><svg width="22" height="18" viewBox="0 0 22 18"><path d="M1 2H8L11 5H21V16H1Z" stroke="'+colors[i]+'" fill="none" stroke-width="1.7"/></svg><b>'+d+'</b><i></i><strong>'+(here==i?'● ВИ ТУТ':sel==i?'ОГЛЯД':'')+'</strong></div><code>HEAD → '+(branches[i]?branches[i]+' → ':'')+points[i][3]+'</code><div class=row><small>Claude '+(i+1)+'</small><i></i>'+(i==1?'<span style="color:#ffbf88">dirty · 2</span>':i==2?'detached · clean':'clean')+'</div>'+(sel==i?'<div class=files>'+(i==1?'<span>M　</span>Cart.tsx<br><span>?　</span>notes.md':'✓　Menu.tsx<br>✓　style.css')+'</div>':'')+'</button>').join('')
+active.textContent='● ВИ ТУТ　'+(branches[here]||'detached')+'　/　'+dirs[here]+'　·　Claude '+(here+1)
+document.getElementById('title').textContent='Огляд　'+dirs[sel]
+info.textContent=['Гілка main · без локальних змін','Дві незакомічені зміни залишаються в ./cart','Detached HEAD · перегляд спільного коміту без гілки'][sel]
+go.disabled=sel==here;go.textContent=sel==here?'Активна папка':'Перейти в '+dirs[sel]+' →'
+}
+function inspectCommit(i){if(i<3)selectFolder(i);document.getElementById('title').textContent=points[i][3];info.textContent=points[i][4]+' · '+['main','cart','спільна база','main','cart','docs · без папки'][i];if(i>=3){go.disabled=true;go.textContent='Огляд коміту'}}
+render()
+</script></body></html>

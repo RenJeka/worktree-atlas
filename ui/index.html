@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="uk">
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
+  />
+  <title>Worktree Atlas</title>
+  <link rel="stylesheet" href="atlas.css" />
+  <body>
+    <header>
+      <b><em>◈</em> Worktree Atlas</b>
+      <button id="open">Вибрати проєкт</button>
+      <span id="project"></span><i></i>
+      <em id="active" hidden></em>
+      <button id="refresh">Оновити</button>
+      <button id="help" aria-label="Як читати граф?">?</button>
+    </header>
+    <nav>
+      <h1>Розвилка</h1>
+      <span class="chip" id="stats">Тягніть фон · коліщатко змінює масштаб</span
+      ><i></i>
+      <button id="center">◎ Активна папка</button>
+      <button id="fit">Весь граф</button>
+      <button id="minus" aria-label="Зменшити">−</button>
+      <button id="reset">100%</button>
+      <button id="plus" aria-label="Збільшити">＋</button>
+    </nav>
+    <main tabindex="0" aria-label="Граф комітів">
+      <div id="map"></div>
+      <section id="empty">
+        <h2>Виберіть папку Git-проєкту</h2>
+        <p>Тут з’являться його гілки, коміти й worktree.</p>
+        <button id="start">Відкрити папку…</button>
+      </section>
+    </main>
+    <footer>
+      <div id="info" aria-live="polite"></div>
+      <i></i> <button id="files">Файли</button
+      ><button id="reveal">У Провіднику</button
+      ><button id="go">Перейти в цю папку</button>
+    </footer>
+    <aside id="card" role="dialog" aria-label="Деталі коміту" hidden>
+      <button id="close" aria-label="Закрити">×</button>
+      <b id="author"></b><small id="date"></small><code id="hash"></code>
+      <pre id="message"></pre>
+    </aside>
+    <dialog id="list">
+      <form method="dialog"><button aria-label="Закрити">×</button></form>
+      <h2 id="caption"></h2>
+      <pre id="content"></pre>
+    </dialog>
+    <dialog id="guide">
+      <form method="dialog"><button aria-label="Закрити">×</button></form>
+      <h2>Як читати граф</h2>
+      <p>
+        Зліва направо — від старіших комітів до новіших. Лінії з’єднують коміти
+        з їхніми батьками. Пунктир веде до папки або вільної гілки. Видно до 6
+        останніх комітів на гілку або окремий HEAD.
+      </p>
+      <p>
+        Наведіть на коло для деталей. Клік фіксує картку. Закрити її можна
+        хрестиком, кліком зовні або Esc.
+      </p>
+      <p>
+        Тягніть фон або натискайте стрілки. Коліщатко змінює масштаб, Home
+        повертає весь граф.
+      </p>
+      <p>
+        Клік по папці відкриває огляд. «Перейти» змінює активну папку в Atlas.
+        Git і файли залишаються без змін. «Оновити» перечитує стан диска.
+      </p>
+    </dialog>
+    <script src="../dist/renderer.js"></script>
+  </body>
+</html>
