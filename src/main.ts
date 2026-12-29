@@ -1,7 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { join } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
-import { snapshot, files, details } from "./git";
+import { snapshot, fileEntries, details } from "./git";
+import { preview } from "./preview";
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
@@ -68,9 +69,23 @@ app.whenReady().then(async () => {
     check(path);
     if (await shell.openPath(path)) throw Error("Не вдалося відкрити папку");
   });
-  ipcMain.handle("files", (_, path) => {
+  let visibleFiles = new Set<string>();
+  let visibleRoot = "";
+  ipcMain.handle("files", async (_, path) => {
     check(path);
-    return files(path);
+    const entries = await fileEntries(path);
+    const theme = JSON.parse(
+      await readFile(join(__dirname, "../config/files.json"), "utf8"),
+    );
+    visibleFiles = new Set(entries.map((f) => f.name));
+    visibleRoot = path;
+    return { entries, theme };
+  });
+  ipcMain.handle("preview", (_, path, name) => {
+    check(path);
+    if (visibleRoot !== path || !visibleFiles.has(name))
+      throw Error("Файл поза списком");
+    return preview(path, name);
   });
   ipcMain.handle("details", (_, hash) => {
     if (!current?.commits.some((c) => c.hash === hash))

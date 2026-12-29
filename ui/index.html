@@ -3,10 +3,11 @@
   <meta charset="utf-8" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
+    content="default-src 'self'; img-src data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
   />
   <title>Worktree Atlas</title>
   <link rel="stylesheet" href="atlas.css" />
+  <link rel="stylesheet" href="files.css" />
   <body>
     <header>
       <b><em>◈</em> Worktree Atlas</b>
@@ -45,10 +46,36 @@
       <b id="author"></b><small id="date"></small><code id="hash"></code>
       <pre id="message"></pre>
     </aside>
-    <dialog id="list">
-      <form method="dialog"><button aria-label="Закрити">×</button></form>
-      <h2 id="caption"></h2>
-      <pre id="content"></pre>
+    <dialog id="list" aria-labelledby="caption">
+      <div class="file-head">
+        <h2 id="caption"></h2>
+        <span id="file-count"></span>
+        <div id="modes" role="group" aria-label="Вигляд файлів">
+          <button data-mode="tree">Дерево</button
+          ><button data-mode="list">Список</button
+          ><button data-mode="tiles">Плитки</button>
+        </div>
+        <form method="dialog"><button aria-label="Закрити">×</button></form>
+      </div>
+      <section class="explorer">
+        <div class="tools">
+          <input
+            type="search"
+            id="search"
+            placeholder="Пошук за шляхом"
+            aria-label="Пошук за шляхом"
+            autofocus
+          />
+          <label><input id="changed" type="checkbox" /> Лише зміни</label>
+        </div>
+        <div id="content"></div>
+      </section>
+      <section class="reader">
+        <div class="tools">
+          <b id="filename">Перегляд</b><small id="size"></small>
+        </div>
+        <div id="preview" tabindex="0"></div>
+      </section>
     </dialog>
     <dialog id="guide">
       <form method="dialog"><button aria-label="Закрити">×</button></form>
@@ -71,6 +98,7 @@
         Git і файли залишаються без змін. «Оновити» перечитує стан диска.
       </p>
     </dialog>
+    <script src="../dist/files.js"></script>
     <script src="../dist/renderer.js"></script>
   </body>
 </html>

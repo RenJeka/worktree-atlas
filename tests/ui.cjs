@@ -79,8 +79,34 @@ async function check() {
     "activate " + q("#active").textContent + " " + q("#go").textContent,
   );
   q("#files").click();
-  await wait(400);
+  for (let i = 0; i < 60 && !q("#content .dir"); i++) await wait(50);
   assert(q("#content").textContent.includes("новий файл.txt"), "files");
+  assert(q("#content .badge") && q("#content svg"), "icons and statuses");
+  q("#content .dir").click();
+  q("#content .dir[aria-expanded=false]").click();
+  q("#content [title^='docs/design/colors.md']").click();
+  for (let i = 0; i < 40 && q("#preview").textContent !== "# Кольори"; i++)
+    await wait(50);
+  assert(q("#preview").textContent === "# Кольори", "text preview");
+  for (const mode of ["list", "tiles", "tree"]) {
+    q("button[data-mode=" + mode + "]").click();
+    assert(
+      q("#content").dataset.mode === mode &&
+        q("#content [aria-current=true]").textContent.includes("colors.md"),
+      "view " + mode,
+    );
+  }
+  q("#search").value = "icon.png";
+  q("#search").dispatchEvent(new Event("input"));
+  q("#changed").click();
+  assert(
+    document.querySelectorAll("#content .entry:not(.dir)").length === 1,
+    "filter",
+  );
+  q("#content .entry:not(.dir)").click();
+  for (let i = 0; i < 40 && !q("#preview img")?.naturalWidth; i++)
+    await wait(50);
+  assert(q("#preview img")?.naturalWidth === 1, "image preview");
   q("#list").close();
   q("#plus").click();
   assert(q("#map").style.transform.includes("scale"), "zoom");
@@ -124,4 +150,13 @@ async function layoutCheck() {
   )
     throw Error("Clipped card");
   document.querySelector("#close").click();
+  document.querySelector("#files").click();
+  const dialog = document.querySelector("#list");
+  if (
+    dialog.clientWidth < innerWidth * 0.85 ||
+    dialog.scrollWidth > dialog.clientWidth ||
+    dialog.scrollHeight > dialog.clientHeight
+  )
+    throw Error("file layout");
+  dialog.close();
 }

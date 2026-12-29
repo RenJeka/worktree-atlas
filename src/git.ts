@@ -29,10 +29,15 @@ async function changes(path: string) {
   const entries = (
     await git(path, "status", "--porcelain=v1", "-z", "-uall")
   ).split("\0");
-  const result: string[] = [];
+  const result: FileEntry[] = [];
   for (let i = 0; i < entries.length && entries[i]; i++) {
     const line = entries[i];
-    result.push(/^[RC]|^.[RC]/.test(line) ? line + " ← " + entries[++i] : line);
+    const status = line.slice(0, 2);
+    result.push({
+      name: line.slice(3),
+      status,
+      from: /[RC]/.test(status) ? entries[++i] : undefined,
+    });
   }
   return result;
 }
@@ -58,7 +63,9 @@ export async function snapshot(folder: string): Promise<Snapshot> {
     };
     try {
       if (fields.some((f) => f.startsWith("prunable"))) throw Error();
-      tree.changes = await changes(path);
+      tree.changes = (await changes(path)).map(
+        (f) => f.status + " " + f.name + (f.from ? " ← " + f.from : ""),
+      );
     } catch {
       tree.error = "Папка недоступна або Git не зміг прочитати стан";
     }
@@ -121,6 +128,14 @@ export async function files(path: string) {
   )
     .split("\0")
     .filter(Boolean);
+}
+
+export async function fileEntries(path: string) {
+  const [names, modified] = await Promise.all([files(path), changes(path)]);
+  const entries = new Map<string, FileEntry>();
+  for (const name of names) entries.set(name, { name, status: "" });
+  for (const file of modified) entries.set(file.name, file);
+  return [...entries.values()];
 }
 
 export async function details(root: string, hash: string) {

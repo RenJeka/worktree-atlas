@@ -4,6 +4,15 @@ const { execFileSync } = require("node:child_process");
 const f = require("./fixture.cjs")();
 try {
   f.populate();
+  fs.mkdirSync(join(f.cart, "docs", "design"), { recursive: true });
+  fs.writeFileSync(join(f.cart, "docs", "design", "colors.md"), "# Кольори");
+  fs.writeFileSync(
+    join(f.cart, "docs", "design", "icon.png"),
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  );
   const profile = join(f.dir, "profile");
   fs.mkdirSync(profile);
   fs.writeFileSync(

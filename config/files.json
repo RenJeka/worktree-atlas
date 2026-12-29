@@ -1,0 +1,58 @@
+{
+  "icons": {
+    "folder": "M2 6a2 2 0 0 1 2-2h6l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z M2 10h20",
+    "file": "M5 2h9l5 5v15H5Z M14 2v6h5 M9 13h6 M9 17h4",
+    "code": "M7 6 1 12l6 6M17 6l6 6-6 6M14 3l-4 18",
+    "markdown": "M2 5h20v14H2Z M5 15V9l3 3 3-3v6 M17 9v6m-2-2 2 2 2-2",
+    "image": "M3 3h18v18H3Z M3 17l6-6 5 5 3-3 4 4 M17 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
+    "config": "M8 3Q5 3 5 6v3q0 3-3 3 3 0 3 3v3q0 3 3 3 M16 3q3 0 3 3v3q0 3 3 3-3 0-3 3v3q0 3-3 3",
+    "git": "M12 1 23 12 12 23 1 12Z M8 5l8 8 M11 8v9 M11 17h.1 M16 13h.1",
+    "style": "M3 16 16 3q2-2 4 0t0 4L7 20H3Z M12 7l5 5"
+  },
+  "folder": { "icon": "folder", "color": "#efbd73" },
+  "fallback": { "icon": "file", "color": "#b1bdd3" },
+  "types": [
+    {
+      "matches": [".gitignore", ".gitattributes", ".gitmodules"],
+      "icon": "git",
+      "color": "#ff967a"
+    },
+    {
+      "matches": ["md", "mdx", "markdown"],
+      "icon": "markdown",
+      "color": "#86bcff"
+    },
+    {
+      "matches": ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "ico"],
+      "icon": "image",
+      "color": "#d8a2ff"
+    },
+    { "matches": ["ts", "tsx", "mts"], "icon": "code", "color": "#67caff" },
+    {
+      "matches": ["js", "jsx", "mjs", "cjs"],
+      "icon": "code",
+      "color": "#f7d65c"
+    },
+    {
+      "matches": ["py", "go", "rs", "java", "html", "cs", "sh", "ps1"],
+      "icon": "code",
+      "color": "#6adcc9"
+    },
+    { "matches": ["css", "scss", "less"], "icon": "style", "color": "#fa99cf" },
+    {
+      "matches": ["json", "yaml", "yml", "toml", "ini", "xml"],
+      "icon": "config",
+      "color": "#ffc67e"
+    }
+  ],
+  "states": {
+    "M": { "color": "#ffca78", "label": "Змінено" },
+    "A": { "color": "#69e5b0", "label": "Додано" },
+    "??": { "color": "#80d8ff", "label": "Новий файл" },
+    "D": { "color": "#ff8e9c", "label": "Видалено" },
+    "R": { "color": "#c8a2ff", "label": "Перейменовано" },
+    "C": { "color": "#a6baff", "label": "Скопійовано" },
+    "U": { "color": "#ff9691", "label": "Конфлікт" },
+    "T": { "color": "#ffc177", "label": "Змінено тип" }
+  }
+}

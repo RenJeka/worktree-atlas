@@ -20,12 +20,38 @@ interface Snapshot {
   free: { branch: string; hash: string }[];
   commits: CommitInfo[];
 }
+interface FileEntry {
+  name: string;
+  status: string;
+  from?: string;
+}
+interface FileIcon {
+  icon: string;
+  color: string;
+}
+interface FileTheme {
+  icons: Record<string, string>;
+  folder: FileIcon;
+  fallback: FileIcon;
+  types: (FileIcon & { matches: string[] })[];
+  states: Record<string, { color: string; label: string }>;
+}
 interface Window {
   atlas: {
     load: (choose: boolean) => Promise<Snapshot | null>;
     activate: (path: string) => Promise<void>;
     reveal: (path: string) => Promise<void>;
-    files: (path: string) => Promise<string[]>;
+    files: (
+      path: string,
+    ) => Promise<{ entries: FileEntry[]; theme: FileTheme }>;
+    preview: (
+      path: string,
+      name: string,
+    ) => Promise<{
+      kind: "image" | "text" | "notice";
+      value: string;
+      size?: number;
+    }>;
     details: (hash: string) => Promise<string>;
   };
 }

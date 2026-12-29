@@ -420,21 +420,8 @@ el("reveal").onclick = async () => {
       .reveal(selected.path)
       .catch(() => (el("info").textContent = "Не вдалося відкрити папку"));
 };
-el("files").onclick = async () => {
-  if (!selected) return;
-  const t = selected;
-  el("caption").textContent = nameOf(t.path);
-  el("content").textContent = "Читаю файли…";
-  (el("list") as HTMLDialogElement).showModal();
-  const names = await window.atlas
-    .files(t.path)
-    .catch(() => ["Не вдалося прочитати файли"]);
-  if (t === selected)
-    el("content").textContent =
-      "Зміни (M змінено, A додано, D видалено, ?? новий)\n" +
-      (t.changes.join("\n") || "Без змін") +
-      "\n\nФайли Git та нові файли\n" +
-      (names.join("\n") || "Порожньо");
+el("files").onclick = () => {
+  if (selected) void openFiles(selected);
 };
 actions();
 void loadProject(false);
