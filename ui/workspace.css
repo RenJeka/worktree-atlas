@@ -418,3 +418,98 @@ footer {
     font-size: 12px;
   }
 }
+
+.graph-key,
+.folder-key,
+.branch-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.graph-key {
+  gap: 14px;
+  font-size: 13px;
+}
+.folder-key {
+  color: #5ce6bc;
+}
+.branch-key {
+  color: #ffcc75;
+}
+:is(.folder-key, .branch-key) svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.folder-key svg {
+  fill: currentColor;
+}
+.dock > span {
+  font:
+    700 12px "Segoe UI",
+    sans-serif;
+  overflow: hidden;
+}
+#map.overview .dock.branch {
+  background: #2b251f;
+  border: 2px dashed var(--c);
+  border-radius: 24px;
+  padding-inline: 16px;
+  box-shadow: none;
+}
+#map.overview .dock.worktree {
+  border-width: 2px;
+  box-shadow: inset 5px 0 var(--c);
+}
+#map.overview .node.merge {
+  background: radial-gradient(circle, var(--c) 38%, #101520 42%);
+}
+#map.overview.markers .dock {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  box-shadow: none;
+  transform: translateY(-50%) scale(var(--badge-scale));
+  transform-origin: left center;
+  z-index: 2;
+}
+#map.markers .dock[aria-pressed="true"] {
+  z-index: 3;
+}
+#map.markers .dock :is(b, code) {
+  display: none;
+}
+#map.markers .dock > span {
+  font-size: 0;
+  justify-content: center;
+  gap: 0;
+}
+#map.markers .dock svg {
+  width: 28px;
+  height: 28px;
+}
+#commit-refs {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: #bcd0e7;
+  margin-top: 8px;
+}
+@media (max-width: 1150px) {
+  .graph-key {
+    gap: 7px;
+    font-size: 12px;
+  }
+  #summary.timeline .timeline-count {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .graph-key {
+    display: none;
+  }
+}

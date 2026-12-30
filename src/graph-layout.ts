@@ -77,16 +77,59 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
     columns.push(x);
     x += wide.has(rank) ? 350 : 156;
   }
+  // A lane identifies a chain, not a permanent screen row. Reserve its
+  // horizontal span from the fork through the last merge or card.
+  const spans = stacks.map((stack, lane) => ({
+    lane,
+    stack,
+    start: Infinity,
+    end: 0,
+    row: 0,
+  }));
+  for (const p of timeline) {
+    p.x = columns[p.rank];
+    const span = spans[p.lane];
+    const tail = dockCounts.has(p.commit.hash)
+      ? graphGeometry.lead + graphGeometry.dockWidth + 16
+      : 76;
+    span.start = Math.min(span.start, p.x - 76);
+    span.end = Math.max(span.end, p.x + tail);
+    p.commit.parents.forEach((hash, order) => {
+      const parent = points.get(hash);
+      if (!parent || parent.lane === p.lane) return;
+      if (order === 0) span.start = Math.min(span.start, parent.x);
+      else spans[parent.lane].end = Math.max(spans[parent.lane].end, p.x);
+    });
+  }
+  const main = points.get(primary?.hash)?.lane ?? 0;
+  const tracks: { end: number; stack: number }[] = [];
+  function pack(group: typeof spans) {
+    const first = tracks.length;
+    group.sort((a, b) => a.start - b.start || a.lane - b.lane);
+    for (const span of group) {
+      let row = first;
+      while (row < tracks.length && tracks[row].end > span.start) row++;
+      tracks[row] = {
+        end: span.end,
+        stack: Math.max(span.stack, tracks[row]?.stack ?? 1),
+      };
+      span.row = row;
+    }
+  }
+  pack(spans.slice(0, main));
+  const primaryRow = tracks.length;
+  pack(spans.slice(main, main + 1));
+  pack(spans.slice(main + 1));
   const rows: number[] = [];
   const dockGap = graphGeometry.dockHeight + 10;
   let bottom = 90;
-  for (const stack of stacks) {
+  for (const { stack } of tracks) {
     rows.push(bottom);
-    bottom += 150 + (stack - 1) * dockGap;
+    const gap = rows.length === primaryRow ? 150 : 116;
+    bottom += gap + (stack - 1) * dockGap;
   }
   for (const point of timeline) {
-    point.x = columns[point.rank];
-    point.y = rows[point.lane];
+    point.y = rows[spans[point.lane].row];
   }
   const used = new Map<string, number>();
   const docks: GraphDock<T>[] = targets.map((target) => {
@@ -119,7 +162,7 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
     docks,
     dockBottom,
     width,
-    height: Math.max(200, bottom - 54),
+    height: Math.max(200, bottom - 24),
   };
 }
 

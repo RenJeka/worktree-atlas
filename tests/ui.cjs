@@ -141,6 +141,20 @@ function manyBranches() {
   )
     throw Error("overview");
   q("#fit").click();
+  if (!q("#map.markers .worktree svg") || !q("#map.markers .branch svg"))
+    throw Error("overview markers");
+  const badges = [...document.querySelectorAll(".dock")].map((n) =>
+    n.getBoundingClientRect(),
+  );
+  for (const [i, a] of badges.entries())
+    for (const b of badges.slice(i + 1))
+      if (
+        a.left < b.right &&
+        b.left < a.right &&
+        a.top < b.bottom &&
+        b.top < a.bottom
+      )
+        throw Error("overlapping markers");
   if (document.querySelectorAll(".node").length > 1000)
     throw Error("unbounded nodes");
   q("#overview").click();
@@ -162,6 +176,12 @@ async function check() {
     q("#overview").getAttribute("aria-pressed") === "true" &&
       document.querySelectorAll(".endpoint").length === 4,
     "full graph by default",
+  );
+  assert(
+    document.querySelectorAll(".dock.worktree").length === 3 &&
+      document.querySelectorAll(".dock.branch").length === 1 &&
+      q(".graph-key").textContent.includes("Злиття"),
+    "distinguish folders, branches and merges",
   );
   assert(
     document.querySelectorAll(".node").length === 3,

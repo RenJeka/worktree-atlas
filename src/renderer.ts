@@ -44,6 +44,21 @@ async function showCard(node: HTMLButtonElement, c: CommitInfo, lock: boolean) {
   el("author").textContent = c.author;
   el("date").textContent = new Date(c.date).toLocaleString("uk-UA");
   el("hash").textContent = c.hash;
+  const refs = [
+    ...(c.parents.length > 1 ? ["Злиття · батьків: " + c.parents.length] : []),
+    ...(data?.trees ?? [])
+      .filter((t) => t.hash === c.hash)
+      .map(
+        (t) =>
+          "Worktree · " + targetName(t) + " · " + (t.branch || "detached HEAD"),
+      ),
+    ...(data?.free ?? [])
+      .filter((t) => t.hash === c.hash)
+      .map((t) => "Гілка без папки · " + t.branch),
+  ];
+  el("commit-refs").textContent =
+    refs.join("\n") ||
+    "Коміт історії · тут немає вершини локальної гілки чи worktree";
   el("message").textContent = c.subject;
   el("commit-changes").textContent = "Читаю зміни…";
   card.hidden = false;

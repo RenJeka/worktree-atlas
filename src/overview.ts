@@ -1,3 +1,20 @@
+function graphKey(folder: boolean, text: string) {
+  const key = part("span", text, folder ? "folder-key" : "branch-key");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute(
+    "d",
+    folder
+      ? "M2 5h8l3 3h9v12H2Z"
+      : "M6 7v10m0-3c0-5 12 0 12-7 M4 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M16 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M4 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
+  );
+  svg.append(path);
+  key.prepend(svg);
+  return key;
+}
+
 // The graph shares pan, zoom and commit interactions with the comparison view.
 function buildOverview(
   s: Snapshot,
@@ -30,21 +47,19 @@ function buildOverview(
   const ctx = layer.getContext("2d")!;
   const nodes = new Map<string, HTMLButtonElement>();
   const sideParents = new Set(s.commits.flatMap((c) => c.parents.slice(1)));
-  const boxes = docks.map(({ target, point, x, y }) => {
+  const boxes = docks.map(({ target, x, y }) => {
     const box = document.createElement("button");
-    box.className = "endpoint dock";
+    const folder = "path" in target;
+    box.className = "endpoint dock " + (folder ? "worktree" : "branch");
     box.style.left = x + "px";
     box.style.top = y + "px";
-    box.style.setProperty(
-      "--c",
-      target === active ? colors[0] : point ? palette(point.lane) : "#a7b9d3",
-    );
+    box.style.setProperty("--c", folder ? colors[0] : "#ffcc75");
     box.setAttribute("aria-current", String(target === active));
     const label =
       target === active
         ? "● ВИ ТУТ"
         : "path" in target
-          ? "WORKTREE"
+          ? "ПАПКА"
           : "ГІЛКА БЕЗ ПАПКИ";
     const status =
       "path" in target && target.changes.length
@@ -52,7 +67,7 @@ function buildOverview(
         : "";
     const ref = "path" in target ? target.branch || "detached HEAD" : "";
     box.append(
-      part("strong", label + status),
+      graphKey(folder, label + status),
       part("b", targetName(target)),
       part(
         "code",
@@ -60,10 +75,16 @@ function buildOverview(
           "Без комітів",
       ),
     );
+    box.setAttribute(
+      "aria-label",
+      (folder ? "Worktree · " : "Гілка без папки · ") + targetName(target),
+    );
     box.title =
       "path" in target
-        ? [target.path, ref, target.error].filter(Boolean).join("\n")
-        : target.branch;
+        ? ["Worktree", target.path, ref, target.error]
+            .filter(Boolean)
+            .join("\n")
+        : "Гілка без папки · " + target.branch;
     box.onclick = () => choose(target);
     map.append(box);
     return box;
@@ -80,7 +101,15 @@ function buildOverview(
     timeline.length.toLocaleString("uk-UA") + " комітів　·　Час →",
     "timeline-count",
   );
-  summary.replaceChildren(legend, back, label, next);
+  const key = part("span", "", "graph-key");
+  key.append(
+    graphKey(true, "Worktree"),
+    graphKey(false, "Гілка без папки"),
+    part("span", "◎ Злиття"),
+  );
+  key.title =
+    "Лінії з’єднують коміти. Після злиття історія залишається, навіть якщо гілку видалено.";
+  summary.replaceChildren(legend, back, label, next, key);
   summary.classList.add("timeline");
   let index = sequence.get(active.hash) ?? timeline.length - 1;
   function track(to: number, center = false) {
@@ -173,22 +202,48 @@ function buildOverview(
         ctx.stroke();
       });
     }
-    ctx.setLineDash([5, 6]);
-    for (const dock of docks) {
+    // At overview scale, several HEADs can be less than a pixel apart.
+    // Spread only their badges, keeping each leader anchored to its commit.
+    const occupied = new Set<string>();
+    ctx.setLineDash(z < 0.25 ? [3 / z, 3 / z] : [5, 6]);
+    for (const [i, dock] of docks.entries()) {
       const p = dock.point;
-      if (!p || dock.x < left || p.x > right) continue;
+      let dx = dock.x,
+        dy = dock.y;
+      if (z < 0.25 && dx >= left && dx <= right && dy >= top && dy <= bottom) {
+        const cols = Math.max(1, Math.floor(w / 28));
+        const rows = Math.max(1, Math.floor(h / 28));
+        const col = Math.min(cols - 1, Math.floor(((dx - left) * z) / 28));
+        const row = Math.min(rows - 1, Math.floor(((dy - top) * z) / 28));
+        search: for (let offset = 0; offset < cols; offset++) {
+          const c = (col + offset) % cols;
+          for (let j = 0; j < rows * 2; j++) {
+            const r = row + (j % 2 ? 1 : -1) * Math.ceil(j / 2);
+            if (r < 0 || r >= rows || occupied.has(c + "/" + r)) continue;
+            occupied.add(c + "/" + r);
+            dx = left + (c * 28 + 4) / z;
+            dy = top + (r * 28 + 14) / z;
+            break search;
+          }
+        }
+      }
+      boxes[i].style.left = dx + "px";
+      boxes[i].style.top = dy + "px";
+      if (!p || dx < left || p.x > right) continue;
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
-      if (dock.y !== p.y) ctx.quadraticCurveTo(p.x, dock.y, dock.x, dock.y);
-      else ctx.lineTo(dock.x, dock.y);
+      if (dy !== p.y) ctx.quadraticCurveTo(p.x, dy, dx, dy);
+      else ctx.lineTo(dx, dy);
       ctx.strokeStyle = palette(p.lane);
-      ctx.lineWidth = 2;
+      ctx.lineWidth = Math.max(2, 1 / z);
       ctx.stroke();
     }
     ctx.setLineDash([]);
     const keep = new Set<string>();
     const compact = visible.length > 900;
     map.classList.toggle("quiet", z < 0.53);
+    map.classList.toggle("markers", z < 0.42);
+    map.style.setProperty("--badge-scale", String(Math.max(1, 20 / (40 * z))));
     const picked = timeline[index]?.commit.hash;
     for (const p of visible) {
       const hash = p.commit.hash;
@@ -201,6 +256,7 @@ function buildOverview(
       keep.add(hash);
       if (nodes.has(hash)) continue;
       const node = commitButton(p.commit, active);
+      node.classList.toggle("merge", p.commit.parents.length > 1);
       node.dataset.short = hash.slice(0, 7);
       node.dataset.picked = String(hash === picked);
       node.classList.toggle(

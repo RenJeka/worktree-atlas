@@ -73,3 +73,34 @@ test("Граф залишає картку worktree у репозиторії б
   assert.equal(graph.docks.length, 1);
   assert.ok(graph.docks[0].y + graphGeometry.dockHeight / 2 < graph.height);
 });
+
+test("Сто послідовних злиттів займають лише два ряди", () => {
+  const commits = [{ hash: "m0", parents: [] }];
+  for (let i = 1; i <= 100; i++) {
+    const parent = "m" + (i - 1);
+    commits.push(
+      { hash: "s" + i, parents: [parent] },
+      { hash: "m" + i, parents: [parent, "s" + i] },
+    );
+  }
+  const graph = layoutGraph(commits.reverse(), [
+    { hash: "m100", branch: "main", path: "." },
+  ]);
+  assert.equal(graph.timeline.length, 201);
+  assert.equal(new Set(graph.timeline.map((p) => p.y)).size, 2);
+  assert.ok(graph.points.get("s1").y > graph.points.get("m0").y);
+  assert.ok(graph.height < 320);
+});
+
+test("Одночасні відгалуження до спільного merge мають окремі ряди", () => {
+  const graph = layoutGraph(
+    [
+      { hash: "merge", parents: ["root", "a", "b"] },
+      { hash: "b", parents: ["root"] },
+      { hash: "a", parents: ["root"] },
+      { hash: "root", parents: [] },
+    ],
+    [{ hash: "merge", branch: "main", path: "." }],
+  );
+  assert.equal(new Set(graph.timeline.map((p) => p.y)).size, 3);
+});
