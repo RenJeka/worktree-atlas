@@ -6,11 +6,52 @@ const profile = process.argv[2];
 app.setPath("userData", profile);
 const timeout = setTimeout(() => app.exit(2), 20000);
 app.once("browser-window-created", (_, win) => {
+  win.webContents.setBackgroundThrottling(false);
   win.webContents.on("did-finish-load", async () => {
     try {
       const result = await win.webContents.executeJavaScript(
         "(" + check.toString() + ")()",
       );
+      // Exercise real renderer and IPC with a large synthetic file manifest.
+      const git = require("../dist/git");
+      const original = git.fileEntries;
+      git.fileEntries = async () =>
+        Array.from({ length: 16235 }, (_, i) => ({
+          name: "src/file" + i + ".ts",
+          status: "",
+        }));
+      console.log(
+        await win.webContents.executeJavaScript(
+          "(" + largeTree.toString() + ")()",
+        ),
+      );
+      git.fileEntries = original;
+      win.setContentSize(1800, 1050);
+      await win.webContents.executeJavaScript(
+        "(" + manyBranches.toString() + ")()",
+      );
+      if (process.env.ATLAS_PREVIEW) {
+        for (const id of ["compare", "overview"]) {
+          await win.webContents.executeJavaScript(
+            'document.querySelector("#' + id + '").click()',
+          );
+          await new Promise((r) => setTimeout(r, 350));
+          const preview = await win.webContents.capturePage({
+            x: 0,
+            y: 0,
+            width: 1800,
+            height: 942,
+          });
+          fs.writeFileSync(
+            join(__dirname, "../dist/" + id + ".png"),
+            preview.resize({ width: 1600 }).toPNG(),
+          );
+        }
+      }
+      await win.webContents.executeJavaScript(
+        'document.querySelector("#refresh").click()',
+      );
+      await new Promise((r) => setTimeout(r, 700));
       for (const [width, height] of [
         [1366, 768],
         [1920, 1080],
@@ -31,23 +72,92 @@ app.once("browser-window-created", (_, win) => {
   });
 });
 require("../dist/main");
+function manyBranches() {
+  const commits = [];
+  const add = (hash, parents, subject) =>
+    commits.push({
+      hash,
+      parents,
+      subject,
+      author: "Atlas",
+      date: "2026-01-01",
+    });
+  const trees = [],
+    free = [];
+  const titles = [
+    "Крамниця",
+    "Каталог",
+    "Контакти",
+    "Оплата",
+    "Доставка",
+    "docs",
+    "access",
+    "auth",
+    "settings",
+    "export",
+    "import",
+    "styles",
+    "tools",
+    "tests",
+    "login",
+    "search",
+  ];
+  for (let i = 0; i < 16; i++) {
+    const branch = i ? "feature/" + titles[i] : "main";
+    const hash = i + "-0";
+    if (i < 5) trees.push({ branch, path: titles[i], hash, changes: [] });
+    else free.push({ branch, hash });
+    if (i)
+      for (let j = 0; j <= i % 7; j++)
+        add(
+          i + "-" + j,
+          [j === i % 7 ? "0-" + (3 + i) : i + "-" + (j + 1)],
+          "Крок " + (j + 1),
+        );
+  }
+  for (let j = 0; j < 2000; j++)
+    add("0-" + j, j === 1999 ? [] : ["0-" + (j + 1)], "Зміни " + j);
+  render({ trees, free, commits, root: titles[0], active: titles[0] });
+  const q = (s) => document.querySelector(s);
+  if (
+    document.querySelectorAll(".endpoint").length !== 16 ||
+    document.querySelectorAll(".node").length < 12
+  )
+    throw Error("overview");
+  q("#fit").click();
+  if (document.querySelectorAll(".node").length > 1000)
+    throw Error("unbounded nodes");
+  q("#overview").click();
+}
 async function check() {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const q = (s) => document.querySelector(s);
   const assert = (cond, label) => {
     if (!cond) throw Error(label);
   };
-  for (let i = 0; i < 80 && !q(".tree"); i++) await wait(100);
-  assert(document.querySelectorAll(".tree").length === 3, "worktrees");
+  for (let i = 0; i < 80 && !q("#foldersList .choice"); i++) await wait(100);
+  assert(
+    document.querySelectorAll("#foldersList .choice").length === 3,
+    "worktrees",
+  );
   const node = q(".node"),
     card = q("#card");
+  assert(
+    q("#overview").getAttribute("aria-pressed") === "true" &&
+      document.querySelectorAll(".endpoint").length === 4,
+    "full graph by default",
+  );
+  assert(
+    document.querySelectorAll(".node").length === 3,
+    "one node per commit",
+  );
   const hover = (n) => n.dispatchEvent(new PointerEvent("pointerenter"));
   hover(node);
   await wait(300);
   assert(
     !card.hidden &&
       q("#hash").textContent.length === 40 &&
-      q("#message").textContent.includes("menu.txt"),
+      q("#commit-changes").textContent.includes("menu.txt"),
     "hover",
   );
   node.dispatchEvent(new PointerEvent("pointerleave"));
@@ -66,11 +176,46 @@ async function check() {
   node.click();
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   assert(card.hidden, "escape");
-  const second = [...document.querySelectorAll(".tree")].find((t) =>
-    t.textContent.includes("cart"),
+  q(".hot").click();
+  for (let i = 0; i < 50 && !q(".commit-file"); i++) await wait(50);
+  const line = q(".commit-file");
+  assert(
+    line.title.includes("commercial/довга") &&
+      line.scrollWidth <= line.clientWidth &&
+      line.querySelector(".commit-name").scrollHeight <= 24,
+    "single file line",
+  );
+  q("#close").click();
+  const second = [...document.querySelectorAll("#foldersList .choice")].find(
+    (t) => t.textContent.includes("cart"),
   );
   second.click();
   assert(!second.matches("[aria-current=true]"), "preview");
+  assert(
+    document.querySelectorAll(".endpoint").length === 4,
+    "preview keeps overview",
+  );
+  q("#compare").click();
+  for (let i = 0; i < 60 && !q(".endpoint"); i++) await wait(50);
+  assert(q("#summary").textContent.includes("містить усі"), "ancestor");
+  q("#overview").click();
+  assert(
+    document.querySelectorAll(".endpoint").length === 4,
+    "back to all worktrees",
+  );
+  q("#toggleCatalog").click();
+  assert(q("#catalog").hidden, "expand canvas");
+  q("#toggleCatalog").click();
+  q("#branches").click();
+  assert(
+    q("#foldersList").hidden &&
+      q("#branchesList .choice").textContent.includes("docs"),
+    "separate tabs",
+  );
+  q("#branchesList .choice").click();
+  assert(q("#go").hidden && q("#files").hidden, "no folder actions");
+  q("#folders").click();
+  second.click();
   q("#go").click();
   for (let i = 0; i < 40 && !q("#active").textContent.includes("cart"); i++)
     await wait(100);
@@ -88,14 +233,7 @@ async function check() {
   for (let i = 0; i < 40 && q("#preview").textContent !== "# Кольори"; i++)
     await wait(50);
   assert(q("#preview").textContent === "# Кольори", "text preview");
-  for (const mode of ["list", "tiles", "tree"]) {
-    q("button[data-mode=" + mode + "]").click();
-    assert(
-      q("#content").dataset.mode === mode &&
-        q("#content [aria-current=true]").textContent.includes("colors.md"),
-      "view " + mode,
-    );
-  }
+  assert(!q("#modes"), "tree only");
   q("#search").value = "icon.png";
   q("#search").dispatchEvent(new Event("input"));
   q("#changed").click();
@@ -116,7 +254,7 @@ async function layoutCheck() {
   await new Promise((r) => setTimeout(r, 300));
   document.querySelector("#fit").click();
   const frame = document.querySelector("main").getBoundingClientRect();
-  const rects = [...document.querySelectorAll(".tree,.free,.node")].map((n) =>
+  const rects = [...document.querySelectorAll(".endpoint,.node")].map((n) =>
     n.getBoundingClientRect(),
   );
   for (const [i, r] of rects.entries()) {
@@ -159,4 +297,34 @@ async function layoutCheck() {
   )
     throw Error("file layout");
   dialog.close();
+}
+async function largeTree() {
+  const q = (s) => document.querySelector(s);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await wait(100);
+  q("#files").click();
+  for (let i = 0; i < 100 && !q("#content .dir"); i++) await wait(50);
+  const start = performance.now();
+  q("#content .dir").click();
+  q("#search").value = ".ts";
+  q("#search").dispatchEvent(new Event("input"));
+  const content = q("#content");
+  const total = content.scrollHeight;
+  const drawMs = Math.round(performance.now() - start);
+  content.scrollTop = total;
+  for (let i = 0; i < 60 && !content.textContent.includes("file16234.ts"); i++)
+    await wait(50);
+  const rows = content.querySelectorAll(".entry").length;
+  if (!content.textContent.includes("file16234.ts") || rows > 80)
+    throw Error(
+      "large tree " +
+        JSON.stringify({
+          rows,
+          total,
+          scroll: content.scrollTop,
+          first: content.textContent.slice(0, 50),
+        }),
+    );
+  q("#list").close();
+  return { rows, drawMs };
 }

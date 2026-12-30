@@ -85,33 +85,59 @@ export async function snapshot(folder: string): Promise<Snapshot> {
       return { hash, branch };
     })
     .filter((b) => !trees.some((t) => t.branch === b.branch));
-  const commits = new Map<string, CommitInfo>();
-  const heads = new Set([...trees, ...free].map((t) => t.hash).filter(Boolean));
-  // Limit each history independently so older worktrees remain visible.
-  for (const head of heads) {
-    if (commits.has(head)) continue;
-    const log = await git(
-      root,
-      "log",
-      "-6",
-      "-z",
-      "--format=%H%x00%P%x00%an%x00%aI%x00%s",
-      head,
-      "--",
-    );
-    const fields = log.split("\0");
-    for (let i = 0; i + 4 < fields.length; i += 5) {
-      const [hash, parents, author, date, subject] = fields.slice(i, i + 5);
-      commits.set(hash, {
-        hash,
-        parents: parents.split(" ").filter(Boolean),
-        author,
-        date,
-        subject,
-      });
-    }
+  // Include detached worktrees too. Topological order puts children before parents.
+  const tips = [...new Set(trees.map((t) => t.hash).filter(Boolean))];
+  const commits =
+    tips.length || free.length
+      ? await readCommits(root, "--topo-order", "--branches", ...tips)
+      : [];
+  return { root, active: root, trees, free, commits };
+}
+
+async function readCommits(root: string, ...args: string[]) {
+  const log = await git(
+    root,
+    "log",
+    "-z",
+    "--format=%H%x00%P%x00%an%x00%aI%x00%s",
+    ...args,
+    "--",
+  );
+  const commits: CommitInfo[] = [];
+  const fields = log.split("\0");
+  for (let i = 0; i + 4 < fields.length; i += 5) {
+    const [hash, parents, author, date, subject] = fields.slice(i, i + 5);
+    commits.push({
+      hash,
+      parents: parents.split(" ").filter(Boolean),
+      author,
+      date,
+      subject,
+    });
   }
-  return { root, active: root, trees, free, commits: [...commits.values()] };
+  return commits;
+}
+
+export async function compare(
+  root: string,
+  a: string,
+  b: string,
+): Promise<Comparison> {
+  const base = await git(root, "merge-base", "--all", a, b).catch((error) => {
+    if (error.code === 1) return "";
+    throw error;
+  });
+  const ids = base.trim().split(/\s+/).filter(Boolean);
+  const [left, right] = (
+    await git(root, "rev-list", "--left-right", "--count", a + "..." + b, "--")
+  )
+    .trim()
+    .split(/\s+/)
+    .map(Number);
+  return {
+    bases: ids.length ? await readCommits(root, "--no-walk", ...ids) : [],
+    counts: [left, right],
+  };
 }
 
 export async function files(path: string) {
@@ -141,17 +167,24 @@ export async function fileEntries(path: string) {
 export async function details(root: string, hash: string) {
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(hash))
     throw Error("Невідомий коміт");
-  return (
-    await git(
-      root,
-      "show",
-      "--no-ext-diff",
-      "--no-textconv",
-      "--diff-merges=first-parent",
-      "--format=%B",
-      "--name-status",
-      hash,
-      "--",
-    )
-  ).trim();
+  const output = await git(
+    root,
+    "show",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--diff-merges=first-parent",
+    "--format=%B",
+    "--name-status",
+    "-z",
+    hash,
+    "--",
+  );
+  const [message, ...parts] = output.split("\0");
+  const changes: FileEntry[] = [];
+  for (let i = 0; i + 1 < parts.length;) {
+    const status = parts[i++].trim()[0];
+    const from = status === "R" || status === "C" ? parts[i++] : undefined;
+    changes.push({ status, name: parts[i++], from });
+  }
+  return { message: message.trim(), changes };
 }

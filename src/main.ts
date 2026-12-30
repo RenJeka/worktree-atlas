@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { join } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
-import { snapshot, fileEntries, details } from "./git";
+import { snapshot, fileEntries, details, compare } from "./git";
 import { preview } from "./preview";
 
 app.whenReady().then(async () => {
@@ -71,12 +71,17 @@ app.whenReady().then(async () => {
   });
   let visibleFiles = new Set<string>();
   let visibleRoot = "";
-  ipcMain.handle("files", async (_, path) => {
-    check(path);
-    const entries = await fileEntries(path);
-    const theme = JSON.parse(
+  async function fileTheme(): Promise<FileTheme> {
+    return JSON.parse(
       await readFile(join(__dirname, "../config/files.json"), "utf8"),
     );
+  }
+  ipcMain.handle("files", async (_, path) => {
+    check(path);
+    const [entries, theme] = await Promise.all([
+      fileEntries(path),
+      fileTheme(),
+    ]);
     visibleFiles = new Set(entries.map((f) => f.name));
     visibleRoot = path;
     return { entries, theme };
@@ -87,10 +92,28 @@ app.whenReady().then(async () => {
       throw Error("Файл поза списком");
     return preview(path, name);
   });
-  ipcMain.handle("details", (_, hash) => {
+  ipcMain.handle("compare", async (_, a, b) => {
+    const s = current;
+    if (
+      !s ||
+      ![a, b].every(
+        (hash) => hash && [...s.trees, ...s.free].some((t) => t.hash === hash),
+      )
+    )
+      throw Error("Невідома вершина");
+    const result = await compare(s.root, a, b);
+    for (const c of result.bases)
+      if (!s.commits.some((v) => v.hash === c.hash)) s.commits.push(c);
+    return result;
+  });
+  ipcMain.handle("details", async (_, hash) => {
     if (!current?.commits.some((c) => c.hash === hash))
       throw Error("Невідомий коміт");
-    return details(current.root, hash);
+    const [result, theme] = await Promise.all([
+      details(current.root, hash),
+      fileTheme(),
+    ]);
+    return { ...result, theme };
   });
   await win.loadFile(join(__dirname, "../ui/index.html"));
 });

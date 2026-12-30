@@ -38,6 +38,7 @@ interface FileTheme {
 }
 interface Window {
   atlas: {
+    compare: (a: string, b: string) => Promise<Comparison>;
     load: (choose: boolean) => Promise<Snapshot | null>;
     activate: (path: string) => Promise<void>;
     reveal: (path: string) => Promise<void>;
@@ -52,6 +53,12 @@ interface Window {
       value: string;
       size?: number;
     }>;
-    details: (hash: string) => Promise<string>;
+    details: (
+      hash: string,
+    ) => Promise<{ message: string; changes: FileEntry[]; theme: FileTheme }>;
   };
+}
+interface Comparison {
+  bases: CommitInfo[];
+  counts: [number, number];
 }

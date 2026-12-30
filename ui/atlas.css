@@ -96,10 +96,7 @@ path {
 code {
   font: 0.94em monospace;
 }
-.node,
-.tree,
-.free,
-.axis {
+.node {
   position: absolute;
 }
 .node {
@@ -124,59 +121,6 @@ code {
 .node.hot {
   box-shadow: 0 0 0 7px #ffffff16;
   background: var(--c);
-}
-.tree,
-.free {
-  transform: translateY(-50%);
-  background: #191f2b;
-  border: 1px solid #414b5d;
-  border-radius: 15px;
-  padding: 1em 1.25em;
-  text-align: left;
-  width: 23%;
-  box-shadow: 0 10px 26px #0002;
-}
-.tree.focus {
-  border-color: var(--c);
-  background: linear-gradient(
-    115deg,
-    color-mix(in srgb, var(--c) 13%, #141927),
-    #191d2c
-  );
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 9%, transparent);
-}
-.tree b {
-  font-size: 1.26em;
-}
-.tree code {
-  display: block;
-  margin: 0.65em 0;
-  color: var(--c);
-}
-.tree strong {
-  color: var(--c);
-  font-size: 0.83em;
-}
-.tree .row {
-  gap: 0.55em;
-}
-.files {
-  border-top: 1px solid #ffffff25;
-  margin-top: 0.7em;
-  padding-top: 0.5em;
-  line-height: 1.7;
-}
-.free {
-  width: auto;
-  white-space: nowrap;
-  color: #ffc174;
-}
-.axis {
-  left: 2%;
-  top: 4%;
-  letter-spacing: 0.1em;
-  font-size: 0.83em;
-  color: var(--dim);
 }
 footer {
   min-height: 6em;
@@ -223,39 +167,12 @@ dialog::backdrop {
     display: none;
   }
 }
-#active,
-.tree[aria-current="true"] strong {
+#active {
   background: var(--lit);
   color: #0b1020;
   border-radius: 8px;
   font-weight: 800;
   padding: 0.45em 0.8em;
-}
-.tree[aria-current="true"] {
-  background: linear-gradient(
-    120deg,
-    color-mix(in srgb, var(--lit) 29%, #111627),
-    #191c2c
-  );
-  border: 3px solid var(--lit);
-  box-shadow:
-    0 0 0 6px color-mix(in srgb, var(--lit) 14%, transparent),
-    0 0 48px color-mix(in srgb, var(--lit) 27%, transparent);
-}
-.tree[aria-current="false"].focus {
-  background: #222936;
-  border: 1px dashed white;
-  box-shadow: none;
-}
-.graph path:not(.lit) {
-  opacity: 0.56;
-}
-.graph .lit {
-  stroke-width: 7;
-  filter: drop-shadow(0 0 5px var(--lit));
-}
-.graph .lit[stroke-dasharray] {
-  stroke-width: 4;
 }
 .node.hot {
   background: white;
@@ -318,12 +235,7 @@ h1 {
 }
 #project,
 #active,
-#info,
-.tree b,
-.tree code,
-.tree small,
-.tree .files,
-.free {
+#info {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -337,21 +249,6 @@ h1 {
 }
 #map {
   font-size: 16px;
-}
-.tree,
-.free {
-  width: 324px;
-  max-height: 198px;
-  overflow: hidden;
-}
-.tree small {
-  display: block;
-}
-.tree .files {
-  font: 14px/1.55 monospace;
-}
-.tree strong {
-  flex: none;
 }
 .node:after {
   content: attr(data-label);
@@ -396,15 +293,16 @@ footer button:not(#go) {
 #card {
   position: fixed;
   z-index: 5;
-  width: min(415px, 92vw);
+  width: min(740px, 48vw);
   background: #1b2232;
   border: 1px solid #54637e;
   border-radius: 16px;
   box-shadow: 0 12px 44px #0009;
-  padding: 18px;
+  padding: 0;
+  scrollbar-color: #495975 transparent;
   font-size: 15px;
   overflow: auto;
-  max-height: 60vh;
+  max-height: min(76vh, 780px);
 }
 #card b,
 #card small,
@@ -419,7 +317,7 @@ footer button:not(#go) {
   color: var(--mint);
   font-size: 13px;
 }
-#card button,
+#card #close,
 form button {
   float: right;
   padding: 0 10px;
@@ -441,4 +339,98 @@ dialog h2 {
   #project {
     display: none;
   }
+}
+.commit-head {
+  position: sticky;
+  top: 0;
+  background: #1b2232;
+  border-bottom: 1px solid #354058;
+  padding: 16px 20px;
+  z-index: 1;
+}
+#card #date {
+  margin: 2px 0 7px;
+}
+#message {
+  padding: 16px 20px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+#message b {
+  font-size: 17px;
+}
+#message p {
+  white-space: pre-wrap;
+  margin: 10px 0 0;
+  color: #c7d0e1;
+}
+#commit-changes {
+  padding: 0 12px 12px;
+}
+.changes-title {
+  padding: 12px 8px 8px;
+  border-top: 1px solid #354058;
+  font-weight: 600;
+  font-size: 14px;
+  color: #bdcde3;
+}
+.commit-file {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.commit-file:nth-child(even) {
+  background: #151d2b;
+}
+.commit-file:hover {
+  background: #2b374c;
+}
+.commit-file svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  fill: none;
+  flex: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.commit-file .badge {
+  flex: none;
+}
+.commit-name,
+.commit-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.commit-name {
+  display: flex;
+  font-size: 14px;
+  color: #f3f6ff;
+  flex: 0 0 auto;
+  max-width: 54%;
+}
+.commit-name span {
+  color: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.commit-name:has(+ .commit-path:empty) {
+  max-width: calc(100% - 74px);
+}
+.commit-path {
+  margin-left: auto;
+  font-size: 13px;
+  direction: rtl;
+  text-align: right;
+}
+.more-changes {
+  width: 100%;
+  margin-top: 6px;
+  font-size: 14px;
 }

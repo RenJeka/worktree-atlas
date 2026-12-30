@@ -22,12 +22,11 @@ async function openFiles(tree: TreeInfo) {
     panel = el("preview"),
     title = el("filename"),
     size = el("size");
-  const modes = document.querySelectorAll<HTMLButtonElement>("#modes button");
   const lifetime = new AbortController();
   dialog.onclose = () => {
     lifetime.abort();
+    content.onscroll = content.onkeydown = null;
     search.oninput = changed.onchange = null;
-    modes.forEach((b) => (b.onclick = null));
     dialog.onclose = null;
     panel.replaceChildren();
     content.replaceChildren();
@@ -35,7 +34,6 @@ async function openFiles(tree: TreeInfo) {
   search.value = "";
   changed.checked = false;
   changed.disabled = search.disabled = true;
-  modes.forEach((b) => (b.disabled = true));
   el("caption").textContent = nameOf(tree.path);
   el("caption").title = tree.path;
   el("file-count").textContent = "";
@@ -62,7 +60,6 @@ async function openFiles(tree: TreeInfo) {
   changed.disabled = !count;
   search.disabled = false;
   search.focus();
-  let mode = localStorage.getItem("atlas.fileMode") || "tree";
   let current = "",
     request = 0;
   const expanded = new Set<string>();
@@ -131,12 +128,7 @@ async function openFiles(tree: TreeInfo) {
     const key = name.toLowerCase();
     const type =
       matches.get(key) ?? matches.get(key.split(".").pop()!) ?? theme.fallback;
-    node.append(
-      fileGlyph(theme, type),
-      part("span", mode === "list" ? file.name : name, "basename"),
-    );
-    if (mode === "tiles")
-      node.append(part("small", file.name.slice(0, -name.length) || "./"));
+    node.append(fileGlyph(theme, type), part("span", name, "basename"));
     node.title = file.name;
     if (file.status) {
       const style = state(file);
@@ -153,6 +145,95 @@ async function openFiles(tree: TreeInfo) {
     fileButtons.set(file.name, node);
     return node;
   }
+  type Item =
+    | { level: number; file: FileEntry }
+    | {
+        level: number;
+        path: string;
+        label: string;
+        open: boolean;
+        count: number;
+      };
+  const items: Item[] = [];
+  const windowEl = part("div", "", "file-window");
+  const mounted = new Map<number, HTMLButtonElement>();
+  const step = 36;
+  function makeFolder(item: Extract<Item, { path: string }>, index: number) {
+    const { level, path, label, open, count } = item;
+    const button = document.createElement("button");
+    button.className = "entry dir";
+    button.style.setProperty("--level", String(level));
+    button.setAttribute("aria-expanded", String(open));
+    button.append(
+      part("span", open ? "⌄" : "›", "arrow"),
+      fileGlyph(theme, theme.folder),
+      part("span", label, "basename"),
+      part("small", String(count)),
+    );
+    button.title = path;
+    button.onclick = () => {
+      if (search.value.trim() || changed.checked) {
+        if (open) collapsed.add(path);
+        else collapsed.delete(path);
+      } else if (open) expanded.delete(path);
+      else expanded.add(path);
+      draw();
+      mounted.get(index)?.focus({ preventScroll: true });
+    };
+    return button;
+  }
+  // Keep only the viewport and a small buffer mounted, even for broad searches.
+  function paintRows() {
+    const start = Math.max(0, Math.floor(content.scrollTop / step) - 6);
+    const end = Math.min(
+      items.length,
+      Math.ceil((content.scrollTop + content.clientHeight) / step) + 6,
+    );
+    for (const [i, node] of mounted) {
+      if (i >= start && i < end) continue;
+      const item = items[i];
+      if ("file" in item) fileButtons.delete(item.file.name);
+      node.remove();
+      mounted.delete(i);
+    }
+    let next: HTMLButtonElement | null = null;
+    for (let i = end - 1; i >= start; i--) {
+      let node = mounted.get(i);
+      if (!node) {
+        const item = items[i];
+        node =
+          "file" in item ? row(item.file, item.level) : makeFolder(item, i);
+        node.dataset.index = String(i);
+        node.style.top = i * step + "px";
+        windowEl.insertBefore(node, next);
+        mounted.set(i, node);
+      }
+      next = node;
+    }
+  }
+  content.onscroll = paintRows;
+  const observer = new ResizeObserver(paintRows);
+  observer.observe(content);
+  lifetime.signal.addEventListener("abort", () => observer.disconnect());
+  content.onkeydown = (e) => {
+    if (!(e.target instanceof HTMLButtonElement)) return;
+    const i = Number(e.target.dataset.index);
+    const index = (
+      {
+        ArrowDown: i + 1,
+        ArrowUp: i - 1,
+        Home: 0,
+        End: items.length - 1,
+      } as Record<string, number>
+    )[e.key];
+    if (!items[index]) return;
+    e.preventDefault();
+    if (index * step < content.scrollTop) content.scrollTop = index * step;
+    if ((index + 1) * step + 16 > content.scrollTop + content.clientHeight)
+      content.scrollTop = (index + 1) * step + 16 - content.clientHeight;
+    paintRows();
+    mounted.get(index)?.focus({ preventScroll: true });
+  };
   function draw() {
     const query = search.value.trim().toLowerCase();
     const filtered = entries.filter(
@@ -165,16 +246,18 @@ async function openFiles(tree: TreeInfo) {
       (filtered.length === entries.length ? "" : " з " + entries.length) +
       " · Змін: " +
       count;
-    content.dataset.mode = mode;
-    modes.forEach((b) =>
-      b.setAttribute("aria-pressed", String(b.dataset.mode === mode)),
-    );
     fileButtons.clear();
-    const fragment = document.createDocumentFragment();
-    function directory(items: FileEntry[], level: number, prefix: string) {
+    mounted.clear();
+    items.length = 0;
+    windowEl.replaceChildren();
+    function directory(
+      childrenHere: FileEntry[],
+      level: number,
+      prefix: string,
+    ) {
       const folders = new Map<string, FileEntry[]>(),
         files: FileEntry[] = [];
-      for (const item of items) {
+      for (const item of childrenHere) {
         const index = item.name.indexOf("/", prefix.length);
         if (index < 0) {
           files.push(item);
@@ -185,64 +268,35 @@ async function openFiles(tree: TreeInfo) {
         folders.get(path)!.push(item);
       }
       for (const [path, children] of folders) {
-        const button = document.createElement("button");
         const open =
           query || changed.checked ? !collapsed.has(path) : expanded.has(path);
-        button.className = "entry dir";
-        button.style.setProperty("--level", String(level));
-        button.setAttribute("aria-expanded", String(open));
-        button.append(
-          part("span", open ? "⌄" : "›", "arrow"),
-          fileGlyph(theme, theme.folder),
-          part("span", path.slice(prefix.length, -1), "basename"),
-          part("small", String(children.length)),
-        );
-        button.title = path;
-        button.onclick = () => {
-          if (query || changed.checked) {
-            if (open) collapsed.add(path);
-            else collapsed.delete(path);
-          } else if (open) expanded.delete(path);
-          else expanded.add(path);
-          const offset = content.scrollTop;
-          draw();
-          content.scrollTop = offset;
-          Array.from(content.querySelectorAll<HTMLButtonElement>(".dir"))
-            .find((b) => b.title === path)
-            ?.focus({ preventScroll: true });
-        };
-        fragment.append(button);
+        items.push({
+          path,
+          label: path.slice(prefix.length, -1),
+          level,
+          open,
+          count: children.length,
+        });
         if (open) directory(children, level + 1, path);
       }
-      for (const file of files) fragment.append(row(file, level));
+      for (const file of files) items.push({ level, file });
     }
-    if (!filtered.length)
-      fragment.append(
-        part(
-          "p",
-          entries.length
-            ? "За цим запитом файлів немає"
-            : "У папці немає файлів Git",
-        ),
-      );
-    else if (mode === "tree") directory(filtered, 0, "");
-    else for (const file of filtered) fragment.append(row(file));
-    content.replaceChildren(fragment);
+    if (!filtered.length) {
+      content.textContent = entries.length
+        ? "За цим запитом файлів немає"
+        : "У папці немає файлів Git";
+      return;
+    }
+    directory(filtered, 0, "");
+    windowEl.style.height = items.length * step + "px";
+    if (!windowEl.isConnected) content.replaceChildren(windowEl);
+    paintRows();
   }
   search.oninput = changed.onchange = () => {
     collapsed.clear();
     content.scrollTop = 0;
     draw();
   };
-  modes.forEach((b) => {
-    b.disabled = false;
-    b.onclick = () => {
-      mode = b.dataset.mode!;
-      localStorage.setItem("atlas.fileMode", mode);
-      draw();
-      fileButtons.get(current)?.scrollIntoView({ block: "nearest" });
-    };
-  });
   draw();
   const first = entries.find(
     (f) => /^readme\.md$/i.test(f.name) && !f.status.includes("D"),

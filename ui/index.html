@@ -8,6 +8,7 @@
   <title>Worktree Atlas</title>
   <link rel="stylesheet" href="atlas.css" />
   <link rel="stylesheet" href="files.css" />
+  <link rel="stylesheet" href="workspace.css" />
   <body>
     <header>
       <b><em>◈</em> Worktree Atlas</b>
@@ -18,23 +19,47 @@
       <button id="help" aria-label="Як читати граф?">?</button>
     </header>
     <nav>
-      <h1>Розвилка</h1>
-      <span class="chip" id="stats">Тягніть фон · коліщатко змінює масштаб</span
-      ><i></i>
+      <button
+        id="toggleCatalog"
+        aria-expanded="true"
+        aria-controls="catalog"
+        disabled
+      >
+        ☰ Папки
+      </button>
+      <div id="graphModes" role="group" aria-label="Вигляд графа">
+        <button id="overview" aria-pressed="true" disabled>Весь граф</button>
+        <button id="compare" aria-pressed="false" disabled>Порівняння</button>
+      </div>
+      <i></i>
       <button id="center">◎ Активна папка</button>
-      <button id="fit">Весь граф</button>
+      <button id="fit">Вмістити</button>
       <button id="minus" aria-label="Зменшити">−</button>
       <button id="reset">100%</button>
       <button id="plus" aria-label="Збільшити">＋</button>
     </nav>
-    <main tabindex="0" aria-label="Граф комітів">
-      <div id="map"></div>
-      <section id="empty">
-        <h2>Виберіть папку Git-проєкту</h2>
-        <p>Тут з’являться його гілки, коміти й worktree.</p>
-        <button id="start">Відкрити папку…</button>
-      </section>
-    </main>
+    <div id="workspace">
+      <aside id="catalog" hidden aria-label="Папки й гілки">
+        <div id="tabs">
+          <button id="folders">Worktree <b></b></button>
+          <button id="branches">Без папки <b></b></button>
+        </div>
+        <div id="foldersList"></div>
+        <div id="branchesList" hidden></div>
+      </aside>
+      <div id="canvas">
+        <div id="summary" hidden aria-live="polite"></div>
+        <main tabindex="0" aria-label="Граф комітів">
+          <canvas id="edges" hidden aria-hidden="true"></canvas>
+          <div id="map"></div>
+          <section id="empty">
+            <h2>Виберіть папку Git-проєкту</h2>
+            <p>Тут з’являться його гілки, коміти й worktree.</p>
+            <button id="start">Відкрити папку…</button>
+          </section>
+        </main>
+      </div>
+    </div>
     <footer>
       <div id="info" aria-live="polite"></div>
       <i></i> <button id="files">Файли</button
@@ -42,19 +67,17 @@
       ><button id="go">Перейти в цю папку</button>
     </footer>
     <aside id="card" role="dialog" aria-label="Деталі коміту" hidden>
-      <button id="close" aria-label="Закрити">×</button>
-      <b id="author"></b><small id="date"></small><code id="hash"></code>
-      <pre id="message"></pre>
+      <div class="commit-head">
+        <button id="close" aria-label="Закрити">×</button>
+        <b id="author"></b><small id="date"></small><code id="hash"></code>
+      </div>
+      <div id="message"></div>
+      <div id="commit-changes"></div>
     </aside>
     <dialog id="list" aria-labelledby="caption">
       <div class="file-head">
         <h2 id="caption"></h2>
         <span id="file-count"></span>
-        <div id="modes" role="group" aria-label="Вигляд файлів">
-          <button data-mode="tree">Дерево</button
-          ><button data-mode="list">Список</button
-          ><button data-mode="tiles">Плитки</button>
-        </div>
         <form method="dialog"><button aria-label="Закрити">×</button></form>
       </div>
       <section class="explorer">
@@ -81,9 +104,22 @@
       <form method="dialog"><button aria-label="Закрити">×</button></form>
       <h2>Як читати граф</h2>
       <p>
-        Зліва направо — від старіших комітів до новіших. Лінії з’єднують коміти
-        з їхніми батьками. Пунктир веде до папки або вільної гілки. Видно до 6
-        останніх комітів на гілку або окремий HEAD.
+        Worktree — папка на диску. У ній може бути відкрита гілка або окремий
+        коміт (detached HEAD). «Без папки» показує локальні гілки, які зараз не
+        відкриті в жодному worktree.
+      </p>
+      <p>
+        «Весь граф» показує всі папки, локальні гілки й доступну історію.
+        Суцільні лінії з’єднують коміти з батьками, пунктир веде до папки або
+        гілки. Старіші коміти ліворуч. «Вмістити» показує всю історію, «Весь
+        граф» повертає до вершин.
+      </p>
+      <p>
+        У «Порівнянні» активна папка показує до шести останніх комітів по
+        першому з батьків. Виберіть іншу папку чи гілку для порівняння. Лінії
+        від спільного предка стисло показують історію, а числа враховують усі
+        коміти, доступні лише з одного боку. Спільний предок не завжди
+        збігається з моментом створення гілки.
       </p>
       <p>
         Наведіть на коло для деталей. Клік фіксує картку. Закрити її можна
@@ -99,6 +135,7 @@
       </p>
     </dialog>
     <script src="../dist/files.js"></script>
+    <script src="../dist/overview.js"></script>
     <script src="../dist/renderer.js"></script>
   </body>
 </html>

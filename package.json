@@ -5,6 +5,7 @@
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc",
+    "package": "npm run build && node scripts/package.cjs",
     "start": "npm run build && electron .",
     "test:ui": "npm run build && node tests/run-ui.cjs",
     "test": "npm run build && node --test tests/*.test.cjs"

@@ -45,16 +45,70 @@ async function showCard(node: HTMLButtonElement, c: CommitInfo, lock: boolean) {
   el("date").textContent = new Date(c.date).toLocaleString("uk-UA");
   el("hash").textContent = c.hash;
   el("message").textContent = c.subject;
+  el("commit-changes").textContent = "Читаю зміни…";
   card.hidden = false;
   card.scrollTop = 0;
   placeCard();
-  const text = await window.atlas
-    .details(c.hash)
-    .catch(() => c.subject + "\nНе вдалося прочитати зміни");
-  if (id === requestId) {
-    el("message").textContent = text;
-    placeCard();
+  const result = await window.atlas.details(c.hash).catch(() => null);
+  if (id !== requestId) return;
+  const list = el("commit-changes");
+  if (!result) {
+    list.textContent = "Не вдалося прочитати зміни";
+    return;
   }
+  const { message, changes, theme } = result;
+  const [subject, ...body] = message.split("\n");
+  el("message").replaceChildren(part("b", subject || "Без назви"));
+  if (body.join("").trim())
+    el("message").append(part("p", body.join("\n").trim()));
+  const heading = part(
+    "div",
+    "Змінені файли · " + changes.length,
+    "changes-title",
+  );
+  list.replaceChildren(heading);
+  const more = part("button", "Показати ще", "more-changes");
+  let index = 0;
+  function batch() {
+    more.remove();
+    const end = Math.min(index + 80, changes.length);
+    for (; index < end; index++) {
+      const file = changes[index],
+        split = file.name.lastIndexOf("/") + 1;
+      const folder = file.name.slice(0, Math.max(0, split - 1)),
+        name = file.name.slice(split);
+      const key = name.toLowerCase();
+      const style =
+        theme.types.find((t) => t.matches.includes(key)) ??
+        theme.types.find((t) => t.matches.includes(key.split(".").pop()!)) ??
+        theme.fallback;
+      const state = theme.states[file.status];
+      const row = part("div", "", "commit-file");
+      row.title =
+        (state?.label ?? file.status) +
+        " · " +
+        file.name +
+        (file.from ? " ← " + file.from : "");
+      const badge = part("span", file.status, "badge");
+      badge.style.color = state?.color ?? "white";
+      badge.setAttribute("aria-label", state?.label ?? file.status);
+      const filename = part("span", "", "commit-name");
+      const ext = name.lastIndexOf(".");
+      const stem = ext > 0 && name.length - ext < 12 ? ext : name.length;
+      filename.append(part("span", name.slice(0, stem)), name.slice(stem));
+      row.append(
+        badge,
+        fileGlyph(theme, style),
+        filename,
+        part("span", folder, "commit-path"),
+      );
+      list.append(row);
+    }
+    if (index < changes.length) list.append(more);
+  }
+  more.onclick = batch;
+  batch();
+  placeCard();
 }
 card.onpointerenter = () => clearTimeout(timer);
 card.onpointerleave = deferClose;
@@ -84,7 +138,8 @@ function paint() {
   x = Math.min(w * 0.55, Math.max(w * 0.45 - width * z, x));
   y = Math.min(h * 0.55, Math.max(h * 0.45 - height * z, y));
   map.style.transform = "translate(" + x + "px," + y + "px) scale(" + z + ")";
-  el("reset").textContent = Math.round(z * 100) + "%";
+  el("reset").textContent = (z < 0.005 ? "<1" : Math.round(z * 100)) + "%";
+  fullGraph?.draw();
   view.style.backgroundPosition = "center," + x + "px " + y + "px";
   if (!pinned) closeCard();
 }
@@ -156,7 +211,9 @@ view.onkeydown = (e) => {
     fitAll();
   }
 };
-new ResizeObserver(fitAll).observe(view);
+new ResizeObserver(() => (fullGraph ? fullGraph.reset() : fitAll())).observe(
+  view,
+);
 
 function nameOf(path: string) {
   return path.split(/[\\/]/).pop() || path;
@@ -174,199 +231,300 @@ function actions() {
       : "Перейти в цю папку";
   button("center").disabled = button("refresh").disabled = !data;
 }
-function select(t: TreeInfo) {
-  selected = t;
-  for (const node of map.querySelectorAll<HTMLButtonElement>(".tree")) {
-    const chosen = node.dataset.path === t.path;
-    node.classList.toggle("focus", chosen);
-    node.setAttribute("aria-pressed", String(chosen));
-    node.querySelector("strong")!.textContent =
-      node.getAttribute("aria-current") === "true"
-        ? "● ВИ ТУТ"
-        : chosen
-          ? "ОГЛЯД"
-          : "";
-    node.querySelector<HTMLElement>(".files")!.hidden =
-      !chosen || !t.changes.length;
-  }
-  el("info").textContent = t.error || t.path;
-  el("info").title = t.path;
-  actions();
+type Target = TreeInfo | Snapshot["free"][number];
+let generation = 0;
+let fullGraph: ReturnType<typeof buildOverview> | undefined;
+let comparing = false;
+function targetName(t: Target) {
+  return "path" in t ? nameOf(t.path) : t.branch;
 }
+function branchName(t: Target) {
+  return t.branch || "Окремий коміт · detached HEAD";
+}
+function tab(folders: boolean) {
+  for (const key of ["folders", "branches"]) {
+    const open = folders === (key === "folders");
+    el(key).setAttribute("aria-pressed", String(open));
+    el(key + "List").hidden = !open;
+  }
+}
+el("folders").onclick = () => tab(true);
+el("branches").onclick = () => tab(false);
 
 function render(s: Snapshot) {
-  closeCard();
-  map.replaceChildren();
-  el("empty").hidden = true;
   const active = activeTree(s);
-  const rows: Array<TreeInfo | Snapshot["free"][number]> = [
-    ...s.trees,
-    ...s.free,
-  ];
-  const lit = colors[s.trees.indexOf(active) % colors.length];
-  document.body.style.setProperty("--lit", lit);
+  for (const id of ["overview", "compare", "toggleCatalog"])
+    button(id).disabled = false;
+  const catalog = el("catalog");
+  const toggle = el("toggleCatalog");
+  catalog.hidden = toggle.getAttribute("aria-expanded") === "false";
+  toggle.onclick = () => {
+    catalog.hidden = !catalog.hidden;
+    toggle.setAttribute("aria-expanded", String(!catalog.hidden));
+  };
+  el("empty").hidden = true;
+  el("summary").hidden = false;
+  document.body.style.setProperty("--lit", colors[0]);
   el("active").hidden = false;
   el("active").textContent =
-    "● ВИ ТУТ　" + (active.branch || "detached") + " / " + nameOf(active.path);
+    "● ВИ ТУТ　" + branchName(active) + " / " + targetName(active);
+  el("active").title = active.path;
   el("project").textContent = nameOf(s.trees[0].path);
-  el("stats").textContent =
-    "Папок: " +
-    s.trees.length +
-    " · Вільних гілок: " +
-    s.free.length +
-    " · Комітів: " +
-    s.commits.length;
-  const lookup = new Map(s.commits.map((c) => [c.hash, c]));
-  const positions = new Map<string, { col: number; row: number }>();
-  const occupied = new Set<string>();
-  let lanes = rows.length;
-  // Parents precede children. Shared ancestors have a single node.
-  function layout(hash: string, row: number): number {
-    const c = lookup.get(hash);
-    if (!c) return -1;
-    const existing = positions.get(hash);
-    if (existing) return existing.col;
-    const col =
-      1 +
-      Math.max(
-        -1,
-        ...c.parents.map((p, i) =>
-          layout(p, i && !positions.has(p) && lookup.has(p) ? lanes++ : row),
-        ),
-      );
-    if (occupied.has(row + ":" + col)) row = lanes++;
-    occupied.add(row + ":" + col);
-    positions.set(hash, { col, row });
-    return col;
+  const initial = s.trees.find((t) => t.path === selected?.path) ?? active;
+  const choices = new Map<Target, HTMLButtonElement>();
+  let target = initial as Target;
+  function choose(t: Target, center = true) {
+    target = t;
+    selected = "path" in t ? t : undefined;
+    for (const [item, b] of choices) {
+      b.setAttribute("aria-pressed", String(item === t));
+      b.querySelector("strong")!.textContent =
+        item === active ? "● ВИ ТУТ" : item === t ? "ОГЛЯД" : "";
+    }
+    el("info").textContent =
+      "path" in t ? t.error || t.path : "Гілка без папки · " + t.branch;
+    el("info").title = el("info").textContent;
+    for (const id of ["go", "files", "reveal"]) el(id).hidden = !selected;
+    actions();
+    if (comparing) void focusHistory(s, active, t);
+    else fullGraph?.select(t, center);
   }
-  rows.forEach((r, i) => layout(r.hash, i));
-  const last = Math.max(0, ...Array.from(positions.values(), (p) => p.col));
-  const right = 245 + last * 154;
-  width = right + 362;
-  height = Math.max(410, lanes * 225 + 48);
-  map.style.width = width + "px";
-  map.style.height = height + "px";
+  for (const key of ["folders", "branches"]) {
+    const list = el(key + "List"),
+      items: Target[] = key === "folders" ? s.trees : s.free;
+    el(key).querySelector("b")!.textContent = String(items.length);
+    list.replaceChildren();
+    list.append(
+      part(
+        "p",
+        key === "folders" ? "Папки на диску" : "Локальні гілки без worktree",
+      ),
+    );
+    for (const t of items) {
+      const b = document.createElement("button");
+      choices.set(t, b);
+      b.className = "choice";
+      b.setAttribute("aria-current", String(t === active));
+      b.title = "path" in t ? t.path + "\n" + branchName(t) : t.branch;
+      const row = part("div", "", "choice-title");
+      row.append(part("b", targetName(t)), part("strong", ""));
+      b.append(row);
+      if ("path" in t) {
+        b.append(
+          part("code", branchName(t)),
+          part(
+            "small",
+            t.error ||
+              (t.locked ? "🔒 " : "") +
+                (t.changes.length ? "Змін: " + t.changes.length : "✓ Без змін"),
+          ),
+        );
+      }
+      b.onclick = () => choose(t);
+      list.append(b);
+    }
+  }
+  tab(true);
+  function mode(compare: boolean) {
+    comparing = compare;
+    button("overview").setAttribute("aria-pressed", String(!compare));
+    button("compare").setAttribute("aria-pressed", String(compare));
+    closeCard();
+    generation++;
+    fullGraph = undefined;
+    el("edges").hidden = compare;
+    map.classList.toggle("overview", !compare);
+    if (!compare) {
+      fullGraph = buildOverview(s, active, (item) => {
+        tab("path" in item);
+        choose(item, false);
+        if (!catalog.hidden)
+          choices.get(item)?.scrollIntoView({ block: "nearest" });
+      });
+      fullGraph.reset();
+    }
+    choose(target, false);
+  }
+  el("overview").onclick = () => mode(false);
+  el("compare").onclick = () => mode(true);
+  mode(comparing);
+  el("center").onclick = () => {
+    tab(true);
+    choose(active);
+    choices.get(active)!.scrollIntoView({ block: "nearest" });
+  };
+}
+
+async function focusHistory(s: Snapshot, active: TreeInfo, t: Target) {
+  const id = ++generation;
+  closeCard();
+  map.replaceChildren();
+  const single = active === t;
+  const summary = el("summary");
+  summary.textContent = "Шукаю спільну історію…";
+  width = height = 0;
+  if (!active.hash || !t.hash) {
+    summary.textContent = "У папці ще немає комітів для показу.";
+    return;
+  }
+  const lookup = new Map(s.commits.map((c) => [c.hash, c]));
+  const tips = [lookup.get(active.hash)!, lookup.get(t.hash)!];
+  let comparison: Comparison | undefined;
+  if (!single) {
+    try {
+      comparison = await window.atlas.compare(active.hash, t.hash);
+    } catch {
+      if (id === generation)
+        summary.textContent = "Не вдалося порівняти історії. Оновіть проєкт.";
+      return;
+    }
+    if (id !== generation) return;
+  }
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.classList.add("graph");
   map.append(svg);
-  const cy = (row: number) => height / 2 + (row - (lanes - 1) / 2) * 225;
-  const cx = (col: number) => 90 + col * 154;
-  function line(
-    a: number,
-    b: number,
-    c: number,
-    d: number,
+  function link(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
     color: string,
-    hot: boolean,
-    dashed = false,
+    dash = false,
   ) {
-    const path = document.createElementNS(svg.namespaceURI, "path");
-    const mid = (a + c) / 2;
+    const path = document.createElementNS(svg.namespaceURI, "path"),
+      mid = (x1 + x2) / 2;
     path.setAttribute(
       "d",
-      "M" +
-        a +
-        " " +
-        b +
-        " C" +
-        mid +
-        " " +
-        b +
-        " " +
-        mid +
-        " " +
-        d +
-        " " +
-        c +
-        " " +
-        d,
+      `M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`,
     );
     path.setAttribute("stroke", color);
-    if (hot) path.classList.add("lit");
-    if (dashed) path.setAttribute("stroke-dasharray", "6 6");
+    if (dash) path.setAttribute("stroke-dasharray", "5 7");
     svg.append(path);
   }
-  function add(cls: string, left: number, top: number, color: string) {
-    const node = document.createElement("button");
-    node.className = cls;
-    node.style.left = left + "px";
-    node.style.top = top + "px";
+  function place(node: HTMLElement, a: number, b: number, color: string) {
+    node.style.left = a + "px";
+    node.style.top = b + "px";
     node.style.setProperty("--c", color);
     map.append(node);
-    return node;
   }
-  const hot = new Set<string>();
-  function trace(hash: string) {
-    if (hot.has(hash) || !lookup.has(hash)) return;
-    hot.add(hash);
-    lookup.get(hash)!.parents.forEach(trace);
+  function dot(c: CommitInfo, a: number, b: number, color: string) {
+    place(commitButton(c, active), a, b, color);
   }
-  trace(active.hash);
-  for (const [hash, p] of positions) {
-    const c = lookup.get(hash)!,
-      a = cx(p.col),
-      b = cy(p.row);
-    const color = hot.has(hash) ? lit : colors[p.row % colors.length];
-    for (const parent of c.parents) {
-      const q = positions.get(parent);
-      if (q) line(cx(q.col), cy(q.row), a, b, color, hot.has(hash));
-    }
-    const node = add(
-      "node" + (hash === active.hash ? " hot" : ""),
-      a,
-      b,
-      color,
+  function endpoint(
+    item: Target,
+    a: number,
+    b: number,
+    color: string,
+    label: string,
+  ) {
+    const box = part("div", "", "endpoint");
+    box.append(
+      part(
+        "strong",
+        item === active ? "● ВИ ТУТ" : "path" in item ? "ОГЛЯД" : "БЕЗ ПАПКИ",
+      ),
+      part("b", targetName(item)),
     );
-    node.dataset.label = c.subject || "Без назви";
-    node.setAttribute("aria-label", node.dataset.label);
-    node.onpointerenter = () => {
-      if (!drag) void showCard(node, c, false);
-    };
-    node.onpointerleave = deferClose;
-    node.onfocus = () => showCard(node, c, false);
-    node.onblur = deferClose;
-    node.onclick = () => {
-      if (anchor !== node) closeCard();
-      void showCard(node, c, true);
-    };
+    if ("path" in item) box.append(part("code", branchName(item)));
+    box.append(part("small", label));
+    box.title =
+      "path" in item ? item.path + "\n" + branchName(item) : item.branch;
+    place(box, a, b, color);
   }
-  rows.forEach((t, i) => {
-    const color = i < s.trees.length ? colors[i % colors.length] : "#ffc174";
-    const pos = positions.get(t.hash),
-      b = cy(i);
-    if (pos)
-      line(cx(pos.col), cy(pos.row), right, b, color, t === active, true);
-    if (!("path" in t)) {
-      const node = add("free", right, b, color);
-      node.textContent = t.branch + " · без папки";
-      node.title = t.branch;
-      node.onclick = () =>
-        map
-          .querySelectorAll<HTMLButtonElement>(".node")
-          [Array.from(positions.keys()).indexOf(t.hash)]?.click();
-      return;
+  const mint = colors[0],
+    accent = "path" in t ? colors[1] : "#ffc174";
+  if (!comparison) {
+    const chain: CommitInfo[] = [];
+    let c: CommitInfo | undefined = tips[0];
+    const limit = view.clientWidth < 900 ? 3 : 6;
+    while (c && chain.length < limit) {
+      chain.unshift(c);
+      c = lookup.get(c.parents[0]);
     }
-    const node = add("tree", right, b, color);
-    node.setAttribute("aria-current", String(t === active));
-    node.dataset.path = t.path;
-    node.title = t.path;
-    node.innerHTML =
-      '<div class="row"><b></b><i></i><strong></strong></div><code></code><small></small><div class="files"></div>';
-    node.querySelector("b")!.textContent = nameOf(t.path);
-    node.querySelector("code")!.textContent =
-      "HEAD → " + (t.branch || "detached") + (t.hash ? "" : " · без комітів");
-    node.querySelector("small")!.textContent =
-      t.error ||
-      (t.locked ? "🔒 " : "") +
-        (t.changes.length ? "Зміни: " + t.changes.length : "✓ Без змін");
-    node.querySelector(".files")!.textContent = t.changes
-      .slice(0, 2)
-      .join(" · ");
-    node.onclick = () => select(t);
-  });
-  select(s.trees.find((t) => t.path === selected?.path) ?? active);
+    summary.textContent =
+      (chain[0].parents.length ? "Показано останні коміти. " : "") +
+      "Виберіть іншу папку або гілку зліва, щоб побачити спільного предка.";
+    const end = 90 + 150 * (chain.length - 1);
+    width = end + 420;
+    height = 300;
+    if (chain[0].parents.length) link(15, 150, 90, 150, mint, true);
+    link(90, 150, end, 150, mint);
+    chain.forEach((c, i) => {
+      const a = 90 + i * 150;
+      dot(c, a, 150, mint);
+      place(
+        part(
+          "small",
+          new Date(c.date).toLocaleDateString("uk-UA"),
+          "graph-note",
+        ),
+        a,
+        96,
+        mint,
+      );
+    });
+    link(end, 150, end + 95, 150, mint, true);
+    endpoint(active, end + 95, 150, mint, "Активна папка");
+  } else {
+    const { counts, bases } = comparison;
+    const same = active.hash === t.hash;
+    const base = bases[0];
+    const relation = same
+      ? "Обидві вказують на той самий коміт."
+      : !base
+        ? "Спільного предка в доступній історії не знайдено."
+        : !counts[0]
+          ? "Вибрана історія містить усі коміти активної."
+          : !counts[1]
+            ? "Активна історія містить усі коміти вибраної."
+            : "Історії розійшлися. Кожна має власні коміти.";
+    summary.textContent =
+      relation +
+      (bases.length > 1 ? " Показано одного з кількох спільних предків." : "") +
+      (same ? "" : " Числа враховують усю доступну історію.");
+    width = 790;
+    height = 416;
+    if (base) {
+      dot(base, 108, 208, "#e4eafe");
+      place(
+        part("b", same ? "Спільний коміт" : "Спільний предок", "graph-note"),
+        108,
+        145,
+        "#e4eafe",
+      );
+      place(
+        part(
+          "small",
+          new Date(base.date).toLocaleDateString("uk-UA"),
+          "graph-note",
+        ),
+        108,
+        293,
+        "#e4eafe",
+      );
+    }
+    [active, t].forEach((item, i) => {
+      const b = i ? 315 : 101,
+        color = i ? accent : mint;
+      const atBase = base?.hash === item.hash;
+      if (!atBase) {
+        if (base) link(108, 208, 360, b, color);
+        dot(tips[i], 360, b, color);
+      }
+      link(atBase ? 108 : 360, atBase ? 208 : b, 465, b, color, true);
+      endpoint(
+        item,
+        465,
+        b,
+        color,
+        same ? "Однакова історія" : "Комітів лише тут: " + counts[i],
+      );
+    });
+  }
+  map.style.width = width + "px";
+  map.style.height = height + "px";
+  fitAll();
 }
-
 async function loadProject(choose: boolean) {
   button("open").disabled = button("refresh").disabled = true;
   const previous = el("info").textContent;
@@ -378,9 +536,11 @@ async function loadProject(choose: boolean) {
       return;
     }
     data = s;
-    if (choose) selected = undefined;
+    if (choose) {
+      selected = undefined;
+      comparing = false;
+    }
     render(s);
-    fitAll();
   } catch {
     el("info").textContent =
       "Не вдалося прочитати Git. Перевірте папку та доступність Git.";
@@ -392,15 +552,6 @@ async function loadProject(choose: boolean) {
 el("open").onclick = el("start").onclick = () => loadProject(true);
 el("refresh").onclick = () => loadProject(false);
 el("help").onclick = () => (el("guide") as HTMLDialogElement).showModal();
-el("center").onclick = () => {
-  if (!data) return;
-  select(activeTree(data));
-  const node = map.querySelector<HTMLElement>(".tree[aria-current=true]")!;
-  z = Math.max(z, 1);
-  x = view.clientWidth / 2 - (node.offsetLeft + node.offsetWidth / 2) * z;
-  y = view.clientHeight / 2 - node.offsetTop * z;
-  paint();
-};
 el("go").onclick = async () => {
   if (!data || !selected) return;
   const s = data,
@@ -425,3 +576,20 @@ el("files").onclick = () => {
 };
 actions();
 void loadProject(false);
+function commitButton(c: CommitInfo, active: TreeInfo) {
+  const node = document.createElement("button");
+  node.className = "node" + (c.hash === active.hash ? " hot" : "");
+  node.dataset.label = c.subject || "Без назви";
+  node.setAttribute("aria-label", node.dataset.label);
+  node.onpointerenter = () => {
+    if (!drag) void showCard(node, c, false);
+  };
+  node.onpointerleave = deferClose;
+  node.onfocus = () => showCard(node, c, false);
+  node.onblur = deferClose;
+  node.onclick = () => {
+    if (anchor !== node) closeCard();
+    void showCard(node, c, true);
+  };
+  return node;
+}

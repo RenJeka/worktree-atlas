@@ -4,6 +4,14 @@ const { execFileSync } = require("node:child_process");
 const f = require("./fixture.cjs")();
 try {
   f.populate();
+  const folder = join(f.root, "docs", "guide", "processes", "commercial");
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(
+    join(folder, "довга назва документа для перевірки переносу.md"),
+    "text",
+  );
+  f.git("add", "docs");
+  f.git("commit", "-qm", "Документація");
   fs.mkdirSync(join(f.cart, "docs", "design"), { recursive: true });
   fs.writeFileSync(join(f.cart, "docs", "design", "colors.md"), "# Кольори");
   fs.writeFileSync(
