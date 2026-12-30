@@ -44,6 +44,12 @@
           <button id="folders">Worktree <b></b></button>
           <button id="branches">Без папки <b></b></button>
         </div>
+        <input
+          id="findTree"
+          type="search"
+          placeholder="Фільтр папок і гілок"
+          aria-label="Фільтр папок і гілок"
+        />
         <div id="foldersList"></div>
         <div id="branchesList" hidden></div>
       </aside>
@@ -135,6 +141,7 @@
       </p>
     </dialog>
     <script src="../dist/files.js"></script>
+    <script src="../dist/graph-layout.js"></script>
     <script src="../dist/overview.js"></script>
     <script src="../dist/renderer.js"></script>
   </body>

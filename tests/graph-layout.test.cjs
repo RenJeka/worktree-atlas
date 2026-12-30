@@ -1,0 +1,75 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { rmSync } = require("node:fs");
+const { join } = require("node:path");
+const { snapshot } = require("../dist/git");
+const { layoutGraph, graphGeometry } = require("../dist/graph-layout");
+const fixture = require("./fixture.cjs");
+
+test("Граф Git зберігає початки доріжок, detached HEAD, refs і батьків merge", async (t) => {
+  const f = fixture();
+  t.after(() => rmSync(f.dir, { recursive: true, force: true }));
+  f.populate();
+  const docs = join(f.dir, "Документи");
+  const review = join(f.dir, "review");
+  const commit = (dir, subject) =>
+    f.git("-C", dir, "commit", "--allow-empty", "-qm", subject);
+  f.git("worktree", "add", docs, "docs");
+  commit(docs, "Перший документ");
+  commit(docs, "Приклади");
+  commit(review, "Перевірка");
+  commit(review, "Результат перевірки");
+  f.git("switch", "-c", "release", "HEAD");
+  commit(f.root, "Кандидат");
+  commit(f.root, "Пакет");
+  f.git("switch", "main");
+  f.git("merge", "--no-ff", "-m", "Злиття", "docs");
+  f.git("branch", "alias", "docs");
+  const s = await snapshot(f.root);
+  const g = layoutGraph(s.commits, [...s.trees, ...s.free]);
+  const bySubject = (subject) =>
+    g.timeline.find((p) => p.commit.subject === subject);
+  const merge = bySubject("Злиття");
+  const examples = bySubject("Приклади");
+  assert.deepEqual(merge.commit.parents, [
+    bySubject("Нове меню").commit.hash,
+    examples.commit.hash,
+  ]);
+  assert.notEqual(merge.lane, examples.lane);
+  assert.ok(
+    examples.x + graphGeometry.lead + graphGeometry.dockWidth < merge.x,
+  );
+  const sameHead = g.docks.filter((d) => d.point === examples);
+  assert.equal(sameHead.length, 2);
+  assert.ok(sameHead[1].y - sameHead[0].y >= graphGeometry.dockHeight);
+  assert.ok(g.dockBottom.get(examples.commit.hash) > sameHead[1].y);
+  const detached = g.docks.find(
+    (d) => d.point === bySubject("Результат перевірки"),
+  );
+  const free = g.docks.find((d) => d.target.branch === "release");
+  assert.equal(detached.target.branch, "");
+  assert.equal(free.target.path, undefined);
+  for (const [tip, first, fork] of [
+    [detached.point, bySubject("Перевірка"), bySubject("Початок")],
+    [free.point, bySubject("Кандидат"), bySubject("Нове меню")],
+  ]) {
+    assert.equal(tip.lane, first.lane);
+    assert.notEqual(first.lane, fork.lane);
+    assert.deepEqual(first.commit.parents, [fork.commit.hash]);
+    assert.ok(fork.x < first.x && first.x < tip.x);
+  }
+  for (const dock of g.docks) {
+    assert.equal(dock.x, dock.point.x + graphGeometry.lead);
+  }
+  for (const point of g.timeline) {
+    for (const hash of point.commit.parents)
+      assert.ok(g.points.get(hash).x < point.x);
+  }
+});
+
+test("Граф залишає картку worktree у репозиторії без комітів", () => {
+  const graph = layoutGraph([], [{ branch: "main", hash: "", path: "new" }]);
+  assert.equal(graph.timeline.length, 0);
+  assert.equal(graph.docks.length, 1);
+  assert.ok(graph.docks[0].y + graphGeometry.dockHeight / 2 < graph.height);
+});

@@ -12,6 +12,22 @@ app.once("browser-window-created", (_, win) => {
       const result = await win.webContents.executeJavaScript(
         "(" + check.toString() + ")()",
       );
+      if (process.env.ATLAS_PREVIEW) {
+        await win.webContents.executeJavaScript(
+          'document.querySelector("#fit").click(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+        );
+        const { width, height } = win.getContentBounds();
+        const preview = await win.webContents.capturePage({
+          x: 0,
+          y: 0,
+          width,
+          height: height - 72,
+        });
+        fs.writeFileSync(
+          join(__dirname, "../dist/atlas-merge-git.png"),
+          preview.toPNG(),
+        );
+      }
       // Exercise real renderer and IPC with a large synthetic file manifest.
       const git = require("../dist/git");
       const original = git.fileEntries;
@@ -151,6 +167,25 @@ async function check() {
     document.querySelectorAll(".node").length === 3,
     "one node per commit",
   );
+  q("#summary button").click();
+  assert(
+    q(".timeline-label").textContent.includes("Нове меню"),
+    "earlier commit",
+  );
+  q("#summary button:last-of-type").click();
+  assert(
+    q(".timeline-label").textContent.includes("Документація"),
+    "later commit",
+  );
+  q("#findTree").value = "cart";
+  q("#findTree").dispatchEvent(new Event("input"));
+  assert(
+    document.querySelectorAll("#foldersList .choice:not([hidden])").length ===
+      1,
+    "filter worktrees",
+  );
+  q("#findTree").value = "";
+  q("#findTree").dispatchEvent(new Event("input"));
   const hover = (n) => n.dispatchEvent(new PointerEvent("pointerenter"));
   hover(node);
   await wait(300);

@@ -272,6 +272,14 @@ function render(s: Snapshot) {
   el("project").textContent = nameOf(s.trees[0].path);
   const initial = s.trees.find((t) => t.path === selected?.path) ?? active;
   const choices = new Map<Target, HTMLButtonElement>();
+  const filter = el("findTree") as HTMLInputElement;
+  function applyFilter() {
+    const query = filter.value.trim().toLocaleLowerCase("uk");
+    for (const choice of choices.values())
+      choice.hidden = !choice.title.toLocaleLowerCase("uk").includes(query);
+  }
+  filter.oninput = applyFilter;
+  filter.value = "";
   let target = initial as Target;
   function choose(t: Target, center = true) {
     target = t;
@@ -332,10 +340,13 @@ function render(s: Snapshot) {
     closeCard();
     generation++;
     fullGraph = undefined;
+    el("summary").classList.remove("timeline");
     el("edges").hidden = compare;
     map.classList.toggle("overview", !compare);
     if (!compare) {
       fullGraph = buildOverview(s, active, (item) => {
+        filter.value = "";
+        applyFilter();
         tab("path" in item);
         choose(item, false);
         if (!catalog.hidden)
@@ -349,6 +360,8 @@ function render(s: Snapshot) {
   el("compare").onclick = () => mode(true);
   mode(comparing);
   el("center").onclick = () => {
+    filter.value = "";
+    applyFilter();
     tab(true);
     choose(active);
     choices.get(active)!.scrollIntoView({ block: "nearest" });
