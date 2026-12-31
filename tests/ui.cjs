@@ -107,9 +107,11 @@ app.once("browser-window-created", (_, win) => {
           details.resize({ width: 1260 }).toPNG(),
         );
       }
-      await win.webContents.executeJavaScript(
-        'document.querySelector("#refresh").click()',
-      );
+      await win.webContents.executeJavaScript(`
+        document.querySelector(".history-jumps button:last-child").click();
+        if(!document.querySelector(".timeline-label").textContent.includes("010abc1"))throw Error("merge jump");
+        document.querySelector("#refresh").click();
+      `);
       await new Promise((r) => setTimeout(r, 700));
       for (const [width, height] of [
         [1366, 768],
@@ -171,6 +173,9 @@ function mergeExample() {
     !q(".edge-flow")?.textContent.includes("Входить у злиття") ||
     q(".flow-row:last-child code").textContent !== "010abc1" ||
     !q("#author").textContent.includes("↳ feat/shop") ||
+    !q(".history-mark .state-merged") ||
+    !q(".history-flags .state-absent") ||
+    !q(".history-active").textContent.includes("є в історії") ||
     !q(".detail-row").textContent.includes("feat/shop → main")
   )
     throw Error("merge direction");

@@ -189,3 +189,52 @@ test("Стрілка наближається до злиття вздовж к�
       assert.ok(Math.hypot(156 - tip.x, tip.y) > 15);
     }
 });
+
+test("Злита гілка без локальної назви, віддалене продовження і detached HEAD", async (t) => {
+  const { historyIndex, describeProgress } = require("../dist/graph-layout");
+  const { compare } = require("../dist/git");
+  const f = fixture();
+  t.after(() => rmSync(f.dir, { recursive: true, force: true }));
+  f.populate();
+  f.git("switch", "-c", "feat/shop");
+  f.git("commit", "--allow-empty", "-qm", "Пошук");
+  const tip = f.git("rev-parse", "HEAD").toString().trim();
+  f.git("switch", "main");
+  f.git(
+    "merge",
+    "--no-ff",
+    "-m",
+    "Merge branch 'feat/shop' into 'main'",
+    "feat/shop",
+  );
+  f.git("switch", "feat/shop");
+  f.git("commit", "--allow-empty", "-qm", "Сортування");
+  f.git("update-ref", "refs/remotes/origin/feat/shop", "HEAD");
+  f.git("switch", "main");
+  f.git("branch", "-D", "feat/shop");
+  const s = await snapshot(f.root);
+  const index = historyIndex(s, s.trees[0].hash);
+  assert.equal(index.local.has("feat/shop"), false);
+  assert.ok(index.included.has(tip));
+  assert.equal(index.merged.get(tip)[0].hash, s.trees[0].hash);
+  assert.equal(index.sources.get(tip)[0].name, "feat/shop");
+  assert.ok(index.detached.has(s.trees.find((tree) => !tree.branch).hash));
+  const remote = index.remoteByName.get("feat/shop")[0];
+  assert.equal(index.remoteAt.has(tip), false);
+  assert.equal(
+    describeProgress(await compare(f.root, tip, remote.hash)),
+    "Містить цей коміт · ще 1",
+  );
+  assert.match(
+    describeProgress(await compare(f.root, remote.hash, tip)),
+    /Старіша/,
+  );
+  assert.match(
+    describeProgress(await compare(f.root, s.trees[0].hash, remote.hash)),
+    /розійшлися/,
+  );
+  assert.equal(
+    describeProgress({ counts: [1, 1], bases: [] }),
+    "Спільного предка не знайдено",
+  );
+});

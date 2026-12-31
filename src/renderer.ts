@@ -83,7 +83,12 @@ function placeCard() {
   const r = anchor.getBoundingClientRect(),
     w = card.offsetWidth,
     h = card.offsetHeight;
-  const left = r.right + w + 20 < innerWidth ? r.right + 12 : r.left - w - 12;
+  const gap =
+    pinned && anchor === edgeAnchor && r.right + w + 145 < innerWidth
+      ? 135
+      : 12;
+  const left =
+    r.right + w + gap + 8 < innerWidth ? r.right + gap : r.left - w - 12;
   card.style.left = Math.max(8, left) + "px";
   card.style.top =
     Math.max(8, Math.min(innerHeight - h - 8, r.top - 32)) + "px";
@@ -124,6 +129,8 @@ async function showCard(node: HTMLButtonElement, c: CommitInfo, lock: boolean) {
       ),
     );
   }
+  if (fullGraph && node.querySelector(".history-mark"))
+    refs.append(fullGraph.describe(c.hash));
   el("message").textContent = c.subject;
   el("commit-changes").textContent = "Читаю зміни…";
   card.hidden = false;

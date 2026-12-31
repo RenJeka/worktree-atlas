@@ -16,6 +16,7 @@ async function git(cwd: string, ...args: string[]) {
     ],
     {
       cwd,
+      env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
       windowsHide: true,
       maxBuffer: 32 * 1024 * 1024,
       timeout: 30000,

@@ -96,9 +96,10 @@ app.whenReady().then(async () => {
     const s = current;
     if (
       !s ||
-      ![a, b].every(
-        (hash) => hash && [...s.trees, ...s.free].some((t) => t.hash === hash),
-      )
+      !a ||
+      !b ||
+      !s.commits.some((c) => c.hash === a) ||
+      ![...s.trees, ...s.free, ...s.remoteTips].some((t) => t.hash === b)
     )
       throw Error("Невідома вершина");
     const result = await compare(s.root, a, b);

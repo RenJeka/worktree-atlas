@@ -248,6 +248,51 @@ function mergeSources(commits: CommitInfo[]) {
   }
   return result;
 }
+function historyIndex(s: Snapshot, active: string) {
+  const included = new Set([active]);
+  const merged = new Map<string, CommitInfo[]>();
+  const local = new Map<string, string>();
+  const detached = new Set<string>();
+  const remoteByName = new Map<string, Snapshot["remoteTips"]>();
+  const remoteAt = new Map<string, string[]>();
+  for (const t of [...s.trees, ...s.free]) {
+    if (t.branch) local.set(t.branch, t.hash);
+    else if (t.hash) detached.add(t.hash);
+  }
+  for (const tip of s.remoteTips ?? []) {
+    const name = tip.branch.slice(tip.branch.indexOf("/") + 1);
+    if (!remoteByName.has(name)) remoteByName.set(name, []);
+    remoteByName.get(name)!.push(tip);
+    if (!remoteAt.has(tip.hash)) remoteAt.set(tip.hash, []);
+    remoteAt.get(tip.hash)!.push(tip.branch);
+  }
+  // Snapshot order is topological, newest first.
+  for (const c of s.commits) {
+    if (included.has(c.hash))
+      for (const parent of c.parents) included.add(parent);
+    for (const parent of c.parents.slice(1)) {
+      if (!merged.has(parent)) merged.set(parent, []);
+      merged.get(parent)!.push(c);
+    }
+  }
+  return {
+    included,
+    merged,
+    local,
+    detached,
+    remoteByName,
+    remoteAt,
+    sources: mergeSources(s.commits),
+  };
+}
+
+function describeProgress({ counts: [oldOnly, newOnly], bases }: Comparison) {
+  if (!oldOnly && !newOnly) return "Той самий коміт";
+  if (!oldOnly) return "Містить цей коміт · ще " + newOnly;
+  if (!newOnly) return "Старіша вершина · бракує " + oldOnly;
+  if (!bases.length) return "Спільного предка не знайдено";
+  return "Історії розійшлися · лише тут " + oldOnly + " · лише там " + newOnly;
+}
 if (typeof module !== "undefined")
   module.exports = {
     layoutGraph,
@@ -255,4 +300,6 @@ if (typeof module !== "undefined")
     uniqueCommits,
     mergeArrow,
     mergeSources,
+    historyIndex,
+    describeProgress,
   };

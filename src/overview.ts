@@ -57,11 +57,130 @@ function buildOverview(
       if (!refs.has(point.lane)) refs.set(point.lane, []);
       refs.get(point.lane)!.push(target);
     }
-  const sources = mergeSources(s.commits);
-  const remote = new Map<string, string[]>();
-  for (const { hash, branch } of s.remoteTips ?? []) {
-    if (!remote.has(hash)) remote.set(hash, []);
-    remote.get(hash)!.push(branch);
+  const history = historyIndex(s, active.hash);
+  const { sources, remoteAt: remote } = history;
+  const progress = new Map<string, Promise<string>>();
+  function status(hash: string) {
+    const flags: { icon: string; label: string; type: string }[] = [];
+    if (history.merged.has(hash))
+      flags.push({ icon: "✓", label: "Злито", type: "merged" });
+    if (history.detached.has(hash))
+      flags.push({
+        icon: "◇",
+        label: "Папка без гілки · detached HEAD",
+        type: "detached",
+      });
+    const names = sources.get(hash) ?? [];
+    const missing = names.filter((m) => !history.local.has(m.name));
+    if (missing.length)
+      flags.push({
+        icon: "⊘",
+        label:
+          "Немає локально · " +
+          [...new Set(missing.map((m) => m.name))].join(", "),
+        type: "absent",
+      });
+    if (remote.has(hash) || names.some((m) => history.remoteByName.has(m.name)))
+      flags.push({
+        icon: "☁",
+        label: "Є збережена віддалена гілка",
+        type: "remote",
+      });
+    return flags;
+  }
+  function describe(hash: string) {
+    const block = part("section", "", "history-summary");
+    const chips = part("div", "", "history-flags");
+    for (const flag of status(hash))
+      chips.append(
+        part("span", flag.icon + " " + flag.label, "state-" + flag.type),
+      );
+    if (chips.childElementCount) block.append(chips);
+    const merges = history.merged.get(hash) ?? [];
+    const nav = part("div", "", "history-jumps");
+    function jump(label: string, destination: string) {
+      const to = sequence.get(destination);
+      if (to === undefined) return;
+      const link = document.createElement("button");
+      link.textContent = label + " · " + destination.slice(0, 7);
+      link.onclick = () => {
+        track(to, true);
+        view.focus({ preventScroll: true });
+      };
+      nav.append(link);
+    }
+    const point = points.get(hash);
+    if (point && point.lane !== mainLane) {
+      const fork = lanes.get(point.lane)?.[0].commit.parents[0];
+      if (fork) jump("↖ До розвилки", fork);
+    }
+    const names = new Set<string>();
+    for (const merge of merges) {
+      const source = sources.get(hash)?.find((m) => m.hash === merge.hash);
+      if (source) names.add(source.name);
+      const line = source
+        ? source.name + (source.into ? " → " + source.into : "")
+        : merge.subject;
+      const entry = detailRow("Злиття", line + " · " + merge.hash.slice(0, 8));
+      entry.append(
+        part(
+          "small",
+          new Date(merge.date).toLocaleDateString("uk-UA") +
+            " · " +
+            merge.author,
+        ),
+      );
+      block.append(entry);
+      jump("До злиття ↗", merge.hash);
+    }
+    if (nav.childElementCount) block.append(nav);
+    if (active.hash)
+      block.append(
+        part(
+          "div",
+          history.included.has(hash)
+            ? "✓ Коміт є в історії активної папки"
+            : "Коміту немає в історії активної папки",
+          "history-active",
+        ),
+      );
+    for (const name of names) {
+      const local = history.local.get(name);
+      if (local && local !== hash)
+        block.append(detailRow("Локальна", name + " · " + local.slice(0, 8)));
+    }
+    for (const branch of remote.get(hash) ?? [])
+      block.append(detailRow("Збережено", branch + " · той самий коміт"));
+    const related = [...names]
+      .flatMap((name) => history.remoteByName.get(name) ?? [])
+      .filter((t) => t.hash !== hash);
+    for (const tip of related) {
+      const row = part("div", "", "history-remote");
+      const info = part("small", "Порівнюю історії…");
+      row.append(
+        part("b", "☁ " + tip.branch + " · " + tip.hash.slice(0, 8)),
+        info,
+      );
+      block.append(row);
+      window.setTimeout(async () => {
+        if (!info.isConnected || card.hidden) return;
+        const key = hash + ":" + tip.hash;
+        if (!progress.has(key))
+          progress.set(
+            key,
+            window.atlas
+              .compare(hash, tip.hash)
+              .then(describeProgress)
+              .catch(() => {
+                progress.delete(key);
+                return "Не вдалося порівняти збережені коміти";
+              }),
+          );
+        info.textContent = await progress.get(key)!;
+        if (info.isConnected && !card.hidden) placeCard();
+      }, 300);
+    }
+    return block;
   }
   const extraLabels = new Map<number, string>();
   for (const [lane, chain] of lanes) {
@@ -159,33 +278,8 @@ function buildOverview(
             ? "Відгалуження"
             : "Послідовні коміти";
         const panel = part("div", "", "edge-details");
-        if (remote.has(last.hash))
-          panel.append(
-            detailRow("Віддалені", remote.get(last.hash)!.join(", ")),
-          );
-        for (const m of sources.get(last.hash) ?? []) {
-          panel.append(
-            detailRow(
-              "Із запису злиття",
-              m.name +
-                (m.into ? " → " + m.into : "") +
-                " · " +
-                m.hash.slice(0, 8),
-            ),
-          );
-          for (const tip of s.remoteTips ?? []) {
-            if (
-              tip.hash !== last.hash &&
-              tip.branch.slice(tip.branch.indexOf("/") + 1) === m.name
-            )
-              panel.append(
-                detailRow(
-                  "Та сама назва",
-                  tip.branch + " · " + tip.hash.slice(0, 8) + " (інший коміт)",
-                ),
-              );
-          }
-        }
+        const focus = order ? parent.commit.hash : last.hash;
+        panel.append(describe(focus));
         const flow = part("section", "", "edge-flow");
         flow.append(part("strong", relation));
         for (const [i, p] of [parent, child].entries()) {
@@ -257,14 +351,6 @@ function buildOverview(
             );
           panel.append(group);
         }
-        if (!targets.length)
-          panel.append(
-            part(
-              "small",
-              "На кінцевий коміт не вказує жодна локальна гілка чи робоча папка.",
-              "edge-note",
-            ),
-          );
         return panel;
       },
       active.hash &&
@@ -344,7 +430,7 @@ function buildOverview(
     part("span", "➜ ◎ Злиття"),
   );
   key.dataset.hint =
-    "Стрілка показує напрямок злиття.\n↳ Назва із запису злиття\n☁ Збережена віддалена гілка";
+    "✓ Коміт увійшов у злиття\n⊘ Історичної гілки немає локально\n◇ Worktree без гілки\n↳ Назва із запису злиття\n☁ Збережена віддалена гілка";
   summary.replaceChildren(legend, back, label, next, key);
   summary.classList.add("timeline");
   let index = sequence.get(active.hash) ?? timeline.length - 1;
@@ -595,6 +681,17 @@ function buildOverview(
       if (nodes.has(hash)) continue;
       const node = commitButton(p.commit, active);
       node.classList.toggle("merge", p.commit.parents.length > 1);
+      const flags = status(hash);
+      if (flags.length) {
+        const mark = part("span", "", "history-mark");
+        for (const flag of flags)
+          mark.append(part("span", flag.icon, "state-" + flag.type));
+        node.append(mark);
+        node.setAttribute(
+          "aria-label",
+          [p.commit.subject, ...flags.map((f) => f.label)].join(". "),
+        );
+      }
       node.dataset.short = hash.slice(0, 7);
       node.dataset.picked = String(hash === picked);
 
@@ -655,5 +752,5 @@ function buildOverview(
     if (center && dock) centerAt(dock.x, dock.y);
     else paint();
   }
-  return { draw, reset, select, inspect };
+  return { draw, reset, select, inspect, describe };
 }
