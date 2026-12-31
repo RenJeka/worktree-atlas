@@ -26,7 +26,7 @@ function buildOverview(
   const detached = s.trees.filter((t) => t !== primary && !t.branch);
   const graph = layoutGraph<Target>(
     s.commits,
-    [...attached, primary, ...detached, ...s.free],
+    [primary, ...attached, ...detached, ...s.free],
     primary,
   );
   const { points, timeline, docks, dockBottom } = graph;
@@ -186,7 +186,7 @@ function buildOverview(
         : undefined,
     );
   }
-  const boxes = docks.map(({ target, x, y }) => {
+  const boxes = docks.map(({ target, point, x, y }) => {
     const box = document.createElement("button");
     const folder = "path" in target;
     box.className = "endpoint dock " + (folder ? "worktree" : "branch");
@@ -194,19 +194,26 @@ function buildOverview(
     box.style.top = y + "px";
     box.style.setProperty("--c", folder ? colors[0] : "#ffcc75");
     box.setAttribute("aria-current", String(target === active));
-    const label =
-      target === active
-        ? "● ВИ ТУТ"
-        : "path" in target
-          ? "ПАПКА"
-          : "ВІЛЬНА ГІЛКА";
+    const relation =
+      target === primary
+        ? "Основна папка"
+        : !point
+          ? "Папка"
+          : target.hash === primary.hash
+            ? "Спільний HEAD"
+            : point.lane === mainLane
+              ? "На основній лінії"
+              : "Окрема лінія";
+    const label = folder
+      ? (target === active ? "● Ви тут · " : "") + relation
+      : "ВІЛЬНА ГІЛКА";
     const status =
       "path" in target && target.changes.length
         ? " · Змін: " + target.changes.length
         : "";
     const ref = "path" in target ? target.branch || "detached HEAD" : "";
     box.append(
-      graphKey(folder, label + status),
+      graphKey(folder, label),
       part("b", targetName(target)),
       part(
         "code",
@@ -214,13 +221,15 @@ function buildOverview(
           "Без комітів",
       ),
     );
+    if (folder && status)
+      box.append(part("small", String(target.changes.length), "shelf-changes"));
     box.setAttribute(
       "aria-label",
       (folder ? "Worktree · " : "Вільна гілка · ") + targetName(target),
     );
     box.title =
       "path" in target
-        ? ["Worktree", target.path, ref, target.error]
+        ? ["Worktree · " + relation + status, target.path, ref, target.error]
             .filter(Boolean)
             .join("\n")
         : "Вільна гілка · " + target.branch;
@@ -307,7 +316,22 @@ function buildOverview(
         const path = new Path2D();
         path.moveTo(parent.x, parent.y);
         const clearance = dockBottom.get(hash);
-        if (clearance !== undefined) {
+        if (graph.shelves.has(hash) && child.y <= parent.y) {
+          // History stays on the rail. The shelf is only a pointer to HEAD.
+          const bend =
+            parent.x + graphGeometry.lead + graphGeometry.dockWidth + 12;
+          path.lineTo(bend, parent.y);
+          if (child.y === parent.y) path.lineTo(child.x, child.y);
+          else
+            path.bezierCurveTo(
+              bend + 36,
+              parent.y,
+              child.x - 36,
+              child.y,
+              child.x,
+              child.y,
+            );
+        } else if (clearance !== undefined) {
           const rail = clearance + 16;
           const radius = 24;
           const bend =
@@ -379,11 +403,18 @@ function buildOverview(
       if (!p || dx < left || p.x > right) continue;
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
-      if (dy !== p.y) ctx.quadraticCurveTo(p.x, dy, dx, dy);
+      if ("path" in dock.target && z >= 0.42) {
+        ctx.setLineDash([]);
+        ctx.lineTo(p.x + 22, p.y + 18);
+        ctx.lineTo(p.x + 22, dy - 10);
+        ctx.quadraticCurveTo(p.x + 22, dy, p.x + 32, dy);
+        ctx.lineTo(dx, dy);
+      } else if (dy !== p.y) ctx.quadraticCurveTo(p.x, dy, dx, dy);
       else ctx.lineTo(dx, dy);
-      ctx.strokeStyle = palette(p.lane);
+      ctx.strokeStyle = "path" in dock.target ? colors[0] : palette(p.lane);
       ctx.lineWidth = Math.max(2, 1 / z);
       ctx.stroke();
+      ctx.setLineDash(z < 0.25 ? [3 / z, 3 / z] : [5, 6]);
     }
     ctx.setLineDash([]);
     if (z >= 0.42) {
@@ -408,7 +439,7 @@ function buildOverview(
             ctx.fillText(
               "→ " + tip.join(" · "),
               first.x + 46,
-              first.y - 64,
+              first.y - 30,
               214,
             );
           }
@@ -506,7 +537,7 @@ function buildOverview(
     y =
       height * z < view.clientHeight
         ? (view.clientHeight - height * z) / 2
-        : view.clientHeight * 0.52 - recent.y * z;
+        : Math.min(20, view.clientHeight * 0.52 - recent.y * z);
     paint();
   }
   function select(target: Target, center: boolean) {

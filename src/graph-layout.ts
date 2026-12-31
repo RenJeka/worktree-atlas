@@ -11,7 +11,7 @@ interface GraphDock<T> {
   x: number;
   y: number;
 }
-const graphGeometry = { dockWidth: 214, dockHeight: 88, lead: 46 };
+const graphGeometry = { dockWidth: 214, dockHeight: 88, lead: 46, shelf: 64 };
 
 function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
   commits: CommitInfo[],
@@ -43,6 +43,7 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
   // Keep the primary first-parent line continuous, then order lanes by refs.
   const laneOrder = new Map<number, number>();
   for (const point of [
+    points.get(primary?.hash),
     ...targets.map((target) => points.get(target.hash)),
     ...points.values(),
   ]) {
@@ -52,12 +53,15 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
   for (const point of points.values()) point.lane = laneOrder.get(point.lane)!;
 
   const dockCounts = new Map<string, number>();
+  const shelves = new Set<string>();
   for (const target of targets) {
     if (points.has(target.hash)) {
+      if (target.path) shelves.add(target.hash);
       dockCounts.set(target.hash, (dockCounts.get(target.hash) ?? 0) + 1);
     }
   }
-  const stacks = Array.from({ length: lanes }, () => 1);
+  const dockGap = graphGeometry.dockHeight + 10;
+  const stacks = Array.from({ length: lanes }, () => 0);
   const wide = new Set<number>();
   for (const point of timeline) {
     for (const hash of point.commit.parents) {
@@ -66,9 +70,11 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
       point.rank = Math.max(point.rank, parent.rank + 1);
       if (dockCounts.has(hash)) wide.add(parent.rank);
     }
+    const hash = point.commit.hash;
+    const extra = ((dockCounts.get(hash) ?? 1) - 1) * dockGap;
     stacks[point.lane] = Math.max(
       stacks[point.lane],
-      dockCounts.get(point.commit.hash) ?? 0,
+      extra + (shelves.has(hash) ? graphGeometry.shelf - 12 : 0),
     );
   }
   const columns: number[] = [];
@@ -101,32 +107,28 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
       else spans[parent.lane].end = Math.max(spans[parent.lane].end, p.x);
     });
   }
-  const main = points.get(primary?.hash)?.lane ?? 0;
-  const tracks: { end: number; stack: number }[] = [];
+  // Pack backwards so recent forks sit closest to their parent rail.
+  const tracks: { start: number; stack: number }[] = [];
   function pack(group: typeof spans) {
     const first = tracks.length;
-    group.sort((a, b) => a.start - b.start || a.lane - b.lane);
+    group.sort((a, b) => b.end - a.end || b.start - a.start || a.lane - b.lane);
     for (const span of group) {
       let row = first;
-      while (row < tracks.length && tracks[row].end > span.start) row++;
+      while (row < tracks.length && tracks[row].start < span.end) row++;
       tracks[row] = {
-        end: span.end,
-        stack: Math.max(span.stack, tracks[row]?.stack ?? 1),
+        start: span.start,
+        stack: Math.max(span.stack, tracks[row]?.stack ?? 0),
       };
       span.row = row;
     }
   }
-  pack(spans.slice(0, main));
-  const primaryRow = tracks.length;
-  pack(spans.slice(main, main + 1));
-  pack(spans.slice(main + 1));
+  pack(spans.slice(0, 1));
+  pack(spans.slice(1));
   const rows: number[] = [];
-  const dockGap = graphGeometry.dockHeight + 10;
-  let bottom = 90;
+  let bottom = 56;
   for (const { stack } of tracks) {
     rows.push(bottom);
-    const gap = rows.length === primaryRow ? 150 : 116;
-    bottom += gap + (stack - 1) * dockGap;
+    bottom += 116 + stack;
   }
   for (const point of timeline) {
     point.y = rows[spans[point.lane].row];
@@ -145,7 +147,10 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
       target,
       point,
       x: point.x + graphGeometry.lead,
-      y: point.y + index * dockGap,
+      y:
+        point.y +
+        (shelves.has(target.hash) ? graphGeometry.shelf : 0) +
+        index * dockGap,
     };
   });
   const dockBottom = new Map<string, number>();
@@ -161,6 +166,7 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
     timeline,
     docks,
     dockBottom,
+    shelves,
     width,
     height: Math.max(200, bottom - 24),
   };

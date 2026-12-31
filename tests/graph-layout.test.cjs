@@ -104,3 +104,37 @@ test("Одночасні відгалуження до спільного merge 
   );
   assert.equal(new Set(graph.timeline.map((p) => p.y)).size, 3);
 });
+
+test("Worktree переходить зі спільного HEAD на власну доріжку після коміту", () => {
+  const root = { hash: "base", parents: [] };
+  const main = { hash: "base", branch: "main", path: "project" };
+  const topic = { hash: "base", branch: "topic", path: "other" };
+  const shared = layoutGraph([root], [main, topic], main);
+  assert.equal(shared.timeline.length, 1);
+  assert.equal(shared.docks[0].point, shared.docks[1].point);
+  assert.ok(
+    shared.docks[0].y - graphGeometry.dockHeight / 2 > shared.timeline[0].y,
+  );
+  const g = layoutGraph(
+    [
+      { hash: "next", parents: ["work"] },
+      { hash: "work", parents: ["base"] },
+      { hash: "main2", parents: ["base"] },
+      root,
+    ],
+    [
+      { ...topic, hash: "next" },
+      { ...main, hash: "main2" },
+    ],
+    { ...main, hash: "main2" },
+  );
+  const base = g.points.get("base"),
+    work = g.points.get("work"),
+    next = g.points.get("next");
+  assert.equal(base.y, g.points.get("main2").y);
+  assert.ok(work.y > base.y);
+  assert.equal(work.y, next.y);
+  assert.equal(g.docks[0].point, next);
+  assert.equal(g.docks[0].y, next.y + graphGeometry.shelf);
+  assert.ok(g.docks[1].y + graphGeometry.dockHeight / 2 < work.y);
+});

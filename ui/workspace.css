@@ -640,11 +640,25 @@ footer {
   pointer-events: none;
 }
 #map.overview .node.has-dock:after {
-  width: 108px;
-  left: -10px;
+  width: 90px;
+  left: -26px;
 }
 #map.overview .node.has-dock:before {
-  left: -10px;
+  left: -26px;
+}
+#map.overview .worktree .shelf-changes {
+  position: absolute;
+  right: 9px;
+  top: 8px;
+  margin: 0;
+  padding: 1px 5px;
+  font-size: 11px;
+  border-radius: 8px;
+  background: #503a22;
+  color: #ffcf8c;
+}
+#map.overview.markers .worktree .shelf-changes {
+  display: none;
 }
 #map.overview .node:after,
 #map.overview .node:before {

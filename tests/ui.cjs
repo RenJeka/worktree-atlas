@@ -144,6 +144,19 @@ function manyBranches() {
     add("0-" + j, j === 1999 ? [] : ["0-" + (j + 1)], "Зміни " + j);
   render({ trees, free, commits, root: titles[0], active: titles[0] });
   const q = (s) => document.querySelector(s);
+  const folders = [...document.querySelectorAll(".dock.worktree")];
+  const primary = folders[0].getBoundingClientRect();
+  if (
+    !folders[0].textContent.includes("Основна папка") ||
+    folders
+      .slice(1)
+      .some(
+        (box) =>
+          !box.textContent.includes("Окрема лінія") ||
+          box.getBoundingClientRect().top <= primary.bottom,
+      )
+  )
+    throw Error("worktree shelves below the main history");
   if (
     document.querySelectorAll(".endpoint").length !== 16 ||
     document.querySelectorAll(".node").length < 12
