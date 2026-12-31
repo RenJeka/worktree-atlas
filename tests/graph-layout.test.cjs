@@ -238,3 +238,49 @@ test("Злита гілка без локальної назви, віддале
     "Спільного предка не знайдено",
   );
 });
+
+test("Основна папка на feature, локальна main, віддалена stage і вкладена гілка", async (t) => {
+  const f = fixture();
+  t.after(() => rmSync(f.dir, { recursive: true, force: true }));
+  f.populate();
+  const commit = (subject) => f.git("commit", "--allow-empty", "-qm", subject);
+  f.git("switch", "-c", "stage");
+  commit("Перевірки");
+  f.git("switch", "-c", "fix/menu");
+  commit("Меню");
+  f.git("switch", "stage");
+  f.git(
+    "merge",
+    "--no-ff",
+    "-m",
+    "Merge branch 'fix/menu' into 'stage'",
+    "fix/menu",
+  );
+  f.git("update-ref", "refs/remotes/origin/stage", "HEAD");
+  f.git("switch", "main");
+  f.git("branch", "-D", "stage", "fix/menu");
+  f.git("branch", "develop");
+  f.git("switch", "-c", "feature/cart");
+  commit("Робота");
+  const s = await snapshot(f.root);
+  assert.deepEqual(
+    s.permanent.map((r) => r.branch),
+    ["main", "stage", "develop"],
+  );
+  assert.equal(s.permanent[1].remote, "origin/stage");
+  assert.ok(!s.free.some((t) => t.branch === "stage"));
+  const graph = layoutGraph(
+    s.commits,
+    [...s.trees, ...s.free],
+    s.trees[0],
+    s.permanent,
+  );
+  const get = (subject) =>
+    graph.timeline.find((p) => p.commit.subject === subject);
+  assert.equal(get("Нове меню").lane, 0);
+  assert.equal(graph.fixed.get(0).length, 2);
+  assert.equal(get("Перевірки").lane, 1);
+  assert.ok(get("Меню").y > get("Перевірки").y);
+  assert.ok(get("Робота").y > get("Перевірки").y);
+  assert.equal(graph.timeline.length, s.commits.length);
+});

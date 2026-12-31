@@ -17,6 +17,7 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
   commits: CommitInfo[],
   targets: T[],
   primary = targets[0],
+  permanent: PermanentBranch[] = targets.filter((t) => t.branch === "main"),
 ) {
   const points = new Map<string, GraphPoint>();
   for (const commit of commits) {
@@ -34,24 +35,18 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
       point = points.get(point.commit.parents[0]);
     }
   }
-  // Refs get the first lanes. Every remaining first-parent chain gets a lane,
-  // including merged history whose original branch name no longer exists.
+  // Branch priority is independent of the folder currently being inspected.
+  const fixed = new Map<number, PermanentBranch[]>();
+  for (const ref of permanent) {
+    claim(ref.hash);
+    const point = points.get(ref.hash);
+    if (!point) continue;
+    if (!fixed.has(point.lane)) fixed.set(point.lane, []);
+    fixed.get(point.lane)!.push(ref);
+  }
   if (primary) claim(primary.hash);
   for (const target of targets) claim(target.hash);
   for (const { commit } of points.values()) claim(commit.hash);
-
-  // Keep the primary first-parent line continuous, then order lanes by refs.
-  const laneOrder = new Map<number, number>();
-  for (const point of [
-    points.get(primary?.hash),
-    ...targets.map((target) => points.get(target.hash)),
-    ...points.values(),
-  ]) {
-    if (point && !laneOrder.has(point.lane))
-      laneOrder.set(point.lane, laneOrder.size);
-  }
-  for (const point of points.values()) point.lane = laneOrder.get(point.lane)!;
-
   const dockCounts = new Map<string, number>();
   const shelves = new Set<string>();
   for (const target of targets) {
@@ -91,6 +86,7 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
     start: Infinity,
     end: 0,
     row: 0,
+    parent: -1,
   }));
   for (const p of timeline) {
     p.x = columns[p.rank];
@@ -103,27 +99,34 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
     p.commit.parents.forEach((hash, order) => {
       const parent = points.get(hash);
       if (!parent || parent.lane === p.lane) return;
-      if (order === 0) span.start = Math.min(span.start, parent.x);
-      else spans[parent.lane].end = Math.max(spans[parent.lane].end, p.x);
+      if (order === 0) {
+        span.parent = parent.lane;
+        span.start = Math.min(span.start, parent.x);
+      } else spans[parent.lane].end = Math.max(spans[parent.lane].end, p.x);
     });
   }
-  // Pack backwards so recent forks sit closest to their parent rail.
-  const tracks: { start: number; stack: number }[] = [];
-  function pack(group: typeof spans) {
-    const first = tracks.length;
-    group.sort((a, b) => b.end - a.end || b.start - a.start || a.lane - b.lane);
-    for (const span of group) {
-      let row = first;
-      while (row < tracks.length && tracks[row].start < span.end) row++;
-      tracks[row] = {
-        start: span.start,
-        stack: Math.max(span.stack, tracks[row]?.stack ?? 0),
-      };
-      span.row = row;
-    }
+  // A parent span starts before its fork. Reserve permanent rows first,
+  // then reuse a free row only below the actual first-parent chain.
+  const reserved = Math.min(lanes, Math.max(1, fixed.size));
+  const tracks = spans.slice(0, reserved).map((span) => {
+    span.row = span.lane;
+    return { end: Infinity, stack: span.stack };
+  });
+  const remaining = spans
+    .slice(reserved)
+    .sort((a, b) => a.start - b.start || b.end - a.end || a.lane - b.lane);
+  for (const span of remaining) {
+    let row = Math.max(
+      reserved,
+      span.parent < 0 ? 0 : spans[span.parent].row + 1,
+    );
+    while (row < tracks.length && tracks[row].end > span.start) row++;
+    tracks[row] = {
+      end: span.end,
+      stack: Math.max(span.stack, tracks[row]?.stack ?? 0),
+    };
+    span.row = row;
   }
-  pack(spans.slice(0, 1));
-  pack(spans.slice(1));
   const rows: number[] = [];
   let bottom = 56;
   for (const { stack } of tracks) {
@@ -163,6 +166,7 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
     columns[last] + graphGeometry.lead + graphGeometry.dockWidth + 32;
   return {
     points,
+    fixed,
     timeline,
     docks,
     dockBottom,

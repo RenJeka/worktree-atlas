@@ -31,7 +31,7 @@ for (const dir of ["dist", "ui", "config"]) {
   for (const file of fs.readdirSync(source)) {
     if (dir === "dist" && !file.endsWith(".js")) continue;
     if (dir === "ui" && !/\.(css|html)$/.test(file)) continue;
-    if (dir === "config" && file !== "files.json") continue;
+    if (dir === "config" && !["files.json","branches.json"].includes(file)) continue;
     fs.copyFileSync(path.join(source, file), path.join(dest, file));
   }
 }

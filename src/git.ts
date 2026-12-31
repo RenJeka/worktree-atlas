@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
 const execute = promisify(execFile);
 
 async function git(cwd: string, ...args: string[]) {
@@ -89,13 +90,39 @@ export async function snapshot(folder: string): Promise<Snapshot> {
     else if (!trees.some((t) => t.branch === branch))
       free.push({ hash, branch });
   }
-  // Include detached worktrees too. Topological order puts children before parents.
-  const tips = [...new Set(trees.map((t) => t.hash).filter(Boolean))];
+  const config: { primary: string[]; parallel: string[] } = JSON.parse(
+    await readFile(resolve(__dirname, "../config/branches.json"), "utf8"),
+  );
+  const local = [...trees, ...free];
+  function findBranch(branch: string): PermanentBranch | undefined {
+    const here = local.find((t) => t.branch === branch && t.hash);
+    if (here) return { branch, hash: here.hash };
+    const candidates = remoteTips.filter(
+      (t) => t.branch.slice(t.branch.indexOf("/") + 1) === branch,
+    );
+    const saved =
+      candidates.find((t) => t.branch === "origin/" + branch) ??
+      (candidates.length === 1 ? candidates[0] : undefined);
+    if (saved) return { branch, hash: saved.hash, remote: saved.branch };
+  }
+  const permanent: PermanentBranch[] = [];
+  const main = config.primary.map(findBranch).find((t) => t);
+  if (main) permanent.push(main);
+  else if (trees[0]?.hash)
+    permanent.push({ branch: trees[0].branch, hash: trees[0].hash });
+  for (const name of config.parallel) {
+    const ref = findBranch(name);
+    if (ref && !permanent.some((t) => t.branch === name)) permanent.push(ref);
+  }
+  // Include detached worktrees and cached permanent tips, without fetching.
+  const tips = [
+    ...new Set([...trees, ...permanent].map((t) => t.hash).filter(Boolean)),
+  ];
   const commits =
     tips.length || free.length
       ? await readCommits(root, "--topo-order", "--branches", ...tips)
       : [];
-  return { root, active: root, trees, free, remoteTips, commits };
+  return { root, active: root, trees, free, remoteTips, permanent, commits };
 }
 
 async function readCommits(root: string, ...args: string[]) {

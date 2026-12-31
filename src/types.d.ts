@@ -13,7 +13,13 @@ interface CommitInfo {
   author: string;
   date: string;
 }
+interface PermanentBranch {
+  branch: string;
+  hash: string;
+  remote?: string;
+}
 interface Snapshot {
+  permanent: PermanentBranch[];
   root: string;
   active: string;
   trees: TreeInfo[];

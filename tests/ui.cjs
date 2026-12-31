@@ -110,8 +110,31 @@ app.once("browser-window-created", (_, win) => {
       await win.webContents.executeJavaScript(`
         document.querySelector(".history-jumps button:last-child").click();
         if(!document.querySelector(".timeline-label").textContent.includes("010abc1"))throw Error("merge jump");
-        document.querySelector("#refresh").click();
       `);
+      await win.webContents.executeJavaScript(
+        "(" + parallelExample.toString() + ")()",
+      );
+      for (const page of ["rails", "guide", "symbols"]) {
+        if (page === "guide")
+          await win.webContents.executeJavaScript(
+            'document.querySelector("#help").click()',
+          );
+        if (page === "symbols")
+          await win.webContents.executeJavaScript(
+            'document.querySelector("[aria-controls=guide-symbols]").click();if(document.querySelector("#guide-symbols").hidden)throw Error("guide")',
+          );
+        if (process.env.ATLAS_PREVIEW) {
+          await new Promise((r) => setTimeout(r, 300));
+          const preview = await win.webContents.capturePage();
+          fs.writeFileSync(
+            join(__dirname, "../dist/" + page + ".png"),
+            preview.resize({ width: 1320 }).toPNG(),
+          );
+        }
+      }
+      await win.webContents.executeJavaScript(
+        'document.querySelector("#guide").close();document.querySelector("#refresh").click()',
+      );
       await new Promise((r) => setTimeout(r, 700));
       for (const [width, height] of [
         [1366, 768],
@@ -133,6 +156,68 @@ app.once("browser-window-created", (_, win) => {
   });
 });
 require("../dist/main");
+function parallelExample() {
+  const trees = [
+    { path: "Крамниця", branch: "feature/cart", hash: "712abe0", changes: [] },
+  ];
+  const free = [
+    { branch: "main", hash: "cf20041" },
+    { branch: "develop", hash: "aa90563" },
+  ];
+  const commits = [
+    ["712abe0", ["cf20041"], "Новий кошик"],
+    ["cf20041", ["108ea52"], "Випуск"],
+    ["aa90563", ["e1a1304"], "Навігація"],
+    ["e1a1304", ["b119783"], "Бічне меню"],
+    [
+      "25be271",
+      ["aea2420", "85bd580"],
+      "Merge branch 'fix/search' into 'stage'",
+    ],
+    ["85bd580", ["b119783"], "Збіги товарів"],
+    ["aea2420", ["b119783"], "Збірка"],
+    ["b119783", ["87d1908"], "Перевірки"],
+    ["108ea52", ["7104ef4"], "Оплата"],
+    ["7104ef4", ["87d1908"], "Каталог"],
+    ["87d1908", [], "Початок"],
+  ].map(([hash, parents, subject]) => ({
+    hash,
+    parents,
+    subject,
+    author: "Atlas",
+    date: "2026-01-01",
+  }));
+  render({
+    trees,
+    free,
+    commits,
+    root: trees[0].path,
+    active: trees[0].path,
+    permanent: [
+      free[0],
+      { branch: "stage", remote: "origin/stage", hash: "25be271" },
+      free[1],
+    ],
+    remoteTips: [{ hash: "25be271", branch: "origin/stage" }],
+  });
+  document.querySelector("#fit").click();
+  const bars = document.querySelectorAll("#rail-bar button");
+  if (
+    bars.length !== 3 ||
+    bars[0].textContent !== "main" ||
+    !bars[1].textContent.includes("origin/stage")
+  )
+    throw Error("permanent branches");
+  bars[1].click();
+  if (
+    !document
+      .querySelector(".timeline-label")
+      .textContent.includes("25be271") ||
+    !document.querySelector("#active").textContent.includes("feature/cart")
+  )
+    throw Error("rail navigation");
+  document.querySelector("#fit").click();
+}
 function mergeExample() {
   const q = (s) => document.querySelector(s);
   const trees = [
@@ -509,6 +594,21 @@ async function check() {
 async function layoutCheck() {
   await new Promise((r) => setTimeout(r, 300));
   document.querySelector("#fit").click();
+  for (const id of [
+    "go",
+    "reset",
+    "overview",
+    "compare",
+    "open",
+    "refresh",
+    "fit",
+    "files",
+    "reveal",
+  ])
+    if (!document.querySelector("#" + id + " .action-icon"))
+      throw Error("icon " + id);
+  if (document.querySelector("nav").scrollWidth > innerWidth)
+    throw Error("toolbar overflow");
   const frame = document.querySelector("main").getBoundingClientRect();
   const rects = [...document.querySelectorAll(".endpoint,.node")].map((n) =>
     n.getBoundingClientRect(),

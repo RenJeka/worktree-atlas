@@ -1,5 +1,58 @@
 const el = (id: string) => document.getElementById(id)!;
 const button = (id: string) => el(id) as HTMLButtonElement;
+const glyphs = {
+  open: "M3 18V5h7l3 3h7v3M3 19l3-8h16l-3 8Z",
+  refresh: "M20 10A8 8 0 1 0 19 16 M20 4v6h-6",
+  overview: "M2 12h20M6 12c5 0 4 7 9 7h7M11 12c5 0 4-7 9-7h2",
+  compare: "M7 4h12l-4-4M17 20H5l4 4M5 4v10M19 10v10",
+  fit: "M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6",
+  files: "M4 3v15h5M4 7h5M12 4h9v6h-9zM12 15h9v6h-9z",
+  go: "M3 12h13m-5-5 5 5-5 5M15 3h6v18h-6",
+  reset: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
+  symbols: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+  keys: "M2 5h20v14H2zM6 9h1m4 0h1m4 0h1M7 14h10",
+  more: "M6 9l6 6 6-6",
+  commit: "M8 12a4 4 0 1 1 8 0 4 4 0 1 1-8 0M2 12h6m8 0h6",
+  file: "M6 2h8l5 5v15H6zM14 2v6h5M9 12h7M9 16h6",
+};
+function addGlyph(target: HTMLElement, key: keyof typeof glyphs) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("action-icon");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", glyphs[key]);
+  svg.append(path);
+  target.prepend(svg);
+}
+for (const id of [
+  "open",
+  "refresh",
+  "overview",
+  "compare",
+  "fit",
+  "files",
+  "go",
+  "reset",
+] as const)
+  addGlyph(el(id), id);
+addGlyph(el("start"), "open");
+addGlyph(el("reveal"), "open");
+for (const [id, key] of Object.entries({
+  "guide-map": "overview",
+  "guide-symbols": "symbols",
+  "guide-actions": "keys",
+  "guide-files": "file",
+} as const))
+  addGlyph(
+    document.querySelector<HTMLElement>('[aria-controls="' + id + '"]')!,
+    key,
+  );
+for (const btn of document.querySelectorAll<HTMLButtonElement>(
+  "button[aria-label]",
+))
+  btn.dataset.hint = btn.getAttribute("aria-label")!;
+el("reset").dataset.hint = "Вмістити весь граф · Home";
 const view = document.querySelector("main")!,
   map = el("map"),
   card = el("card");
@@ -155,6 +208,7 @@ async function showCard(node: HTMLButtonElement, c: CommitInfo, lock: boolean) {
   );
   list.replaceChildren(heading);
   const more = part("button", "Показати ще", "more-changes");
+  addGlyph(more, "more");
   let index = 0;
   function batch() {
     more.remove();
@@ -225,7 +279,8 @@ function paint() {
   x = Math.min(w * 0.55, Math.max(w * 0.45 - width * z, x));
   y = Math.min(h * 0.55, Math.max(h * 0.45 - height * z, y));
   map.style.transform = "translate(" + x + "px," + y + "px) scale(" + z + ")";
-  el("reset").textContent = (z < 0.005 ? "<1" : Math.round(z * 100)) + "%";
+  el("reset").lastChild!.textContent =
+    (z < 0.005 ? "<1" : Math.round(z * 100)) + "%";
   fullGraph?.draw();
   view.style.backgroundPosition = "center," + x + "px " + y + "px";
   if (!pinned) closeCard();
@@ -336,7 +391,7 @@ function actions() {
   for (const key of ["go", "files", "reveal"])
     button(key).disabled = !selected || !!selected.error;
   button("go").disabled ||= selected?.path === data?.active;
-  button("go").textContent =
+  button("go").lastChild!.textContent =
     selected && selected.path === data?.active
       ? "Ви тут"
       : "Перейти в цю папку";
@@ -552,6 +607,7 @@ function render(s: Snapshot) {
     fullGraph = undefined;
     el("summary").classList.remove("timeline");
     el("edges").hidden = compare;
+    el("rail-bar").hidden = true;
     map.classList.toggle("overview", !compare);
     if (!compare) {
       fullGraph = buildOverview(s, active, (item) => {
@@ -602,6 +658,7 @@ function showDifferences(
     let index = 0;
     const more = document.createElement("button");
     more.textContent = "Показати ще";
+    addGlyph(more, "more");
     more.onclick = () => {
       more.remove();
       const end = Math.min(index + 40, sides[i].length);
@@ -619,6 +676,7 @@ function showDifferences(
           closeCard();
           void showCard(row, c, true);
         };
+        addGlyph(row, "commit");
         list.append(row);
       }
       if (index < sides[i].length) list.append(more);
@@ -956,4 +1014,40 @@ function commitButton(c: CommitInfo, active: TreeInfo) {
     void showCard(node, c, true);
   };
   return node;
+}
+for (const [id, folder, label] of [
+  ["guide-folder", true, "Worktree"],
+  ["guide-free", false, "Вільна гілка"],
+] as const) {
+  el(id).append(graphKey(folder, label));
+}
+const guideTabs =
+  el("guide").querySelectorAll<HTMLButtonElement>(".guide-tabs button");
+for (const tab of guideTabs)
+  tab.onclick = () => {
+    for (const item of guideTabs) {
+      item.setAttribute("aria-pressed", String(item === tab));
+      el(item.getAttribute("aria-controls")!).hidden = item !== tab;
+    }
+    el("guide").scrollTop = 0;
+  };
+for (const [icon, label, description] of [
+  [
+    "open",
+    "Проєкт",
+    "Вибрати папку Git. Кнопка «У Провіднику» відкриває вибрану папку.",
+  ],
+  ["refresh", "Оновити", "Перечитати локальні зміни й історію."],
+  ["overview", "Весь граф", "Повернутися до загального вигляду."],
+  [
+    "compare",
+    "Порівняння",
+    "Перевірити, які коміти є лише в одній з двох історій.",
+  ],
+  ["fit", "Вмістити", "Показати всю історію в межах вікна."],
+  ["files", "Файли", "Відкрити дерево та перегляд файлів."],
+] as const) {
+  const term = part("dt", label);
+  addGlyph(term, icon);
+  el("guide-tools").append(term, part("dd", description));
 }

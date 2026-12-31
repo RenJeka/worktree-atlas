@@ -28,16 +28,24 @@ function buildOverview(
     s.commits,
     [primary, ...attached, ...detached, ...s.free],
     primary,
+    s.permanent,
   );
   const { points, timeline, docks, dockBottom } = graph;
   const sequence = new Map(timeline.map((p, i) => [p.commit.hash, i]));
-  const mainLane = points.get(primary.hash)?.lane;
-  const palette = (lane: number) =>
-    lane === mainLane
-      ? "#bb9aff"
-      : ["#5ce6bc", "#95b9ef", "#ffa269", "#ffda62"][
-          ((lane > (mainLane ?? -1) ? lane - 1 : lane) + 4) % 4
-        ];
+  const mainLane = 0;
+  const railName = (ref: PermanentBranch) =>
+    ref.remote ? "☁ " + ref.remote : ref.branch || "detached HEAD";
+  const palette = (lane: number) => {
+    if (lane === mainLane) return "#bb9aff";
+    const ref = graph.fixed.get(lane)?.[0];
+    if (ref)
+      return (
+        ({ stage: "#ffda62", develop: "#76baff" } as Record<string, string>)[
+          ref.branch
+        ] ?? ["#67d7e8", "#f794bd", "#c5db72"][lane % 3]
+      );
+    return ["#5ce6bc", "#95b9ef", "#ffa269", "#f29bcf"][(lane - 1) % 4];
+  };
   width = graph.width;
   height = graph.height;
   map.replaceChildren();
@@ -185,6 +193,12 @@ function buildOverview(
   const extraLabels = new Map<number, string>();
   for (const [lane, chain] of lanes) {
     const hash = chain.at(-1)!.commit.hash;
+    const rail = graph.fixed.get(lane)?.[0];
+    if (rail) {
+      if (!refs.has(lane)) refs.set(lane, []);
+      if (rail.remote) extraLabels.set(lane, railName(rail));
+      continue;
+    }
     if (refs.get(lane)?.some((t) => t.hash === hash)) continue;
     const names = new Set(sources.get(hash)?.map((m) => m.name));
     if (remote.has(hash))
@@ -254,6 +268,7 @@ function buildOverview(
     const first = chain[0].commit;
     const targets = refs.get(lane) ?? [];
     const title =
+      (graph.fixed.has(lane) ? railName(graph.fixed.get(lane)![0]) : "") ||
       targets
         .filter((t) => t.hash === last.hash && t.branch)
         .map((t) => t.branch)
@@ -284,12 +299,16 @@ function buildOverview(
         flow.append(part("strong", relation));
         for (const [i, p] of [parent, child].entries()) {
           const row = part("div", "", "flow-row");
-          const names = (refs.get(p.lane) ?? [])
-            .filter(
-              (t) =>
-                t.branch && t.hash === lanes.get(p.lane)!.at(-1)!.commit.hash,
-            )
-            .map((t) => t.branch);
+          const rail = graph.fixed.get(p.lane)?.[0];
+          const names = rail
+            ? [railName(rail)]
+            : (refs.get(p.lane) ?? [])
+                .filter(
+                  (t) =>
+                    t.branch &&
+                    t.hash === lanes.get(p.lane)!.at(-1)!.commit.hash,
+                )
+                .map((t) => t.branch);
           row.style.setProperty("--tone", palette(p.lane));
           row.append(
             part("small", i ? "Куди" : "Звідки"),
@@ -364,6 +383,16 @@ function buildOverview(
     const box = document.createElement("button");
     const folder = "path" in target;
     box.className = "endpoint dock " + (folder ? "worktree" : "branch");
+    if (
+      !folder &&
+      point &&
+      graph.fixed
+        .get(point.lane)
+        ?.some((ref) => ref.branch === target.branch && !ref.remote)
+    ) {
+      box.classList.add("fixed-branch");
+      box.style.setProperty("--rail", palette(point.lane));
+    }
     box.style.left = x + "px";
     box.style.top = y + "px";
     box.style.setProperty("--c", folder ? colors[0] : "#ffcc75");
@@ -413,6 +442,28 @@ function buildOverview(
   });
 
   const summary = el("summary");
+  const railBar = el("rail-bar");
+  railBar.replaceChildren();
+  railBar.hidden = !graph.fixed.size;
+  railBar.append(part("span", "Доріжки"));
+  for (const [lane, branches] of graph.fixed) {
+    for (const ref of branches) {
+      const jump = document.createElement("button");
+      jump.style.setProperty("--rail", palette(lane));
+      jump.textContent = railName(ref);
+      const point = points.get(ref.hash)!;
+      jump.dataset.hint = [
+        railName(ref) + " · " + ref.hash.slice(0, 8),
+        ref.remote ? "Збережена віддалена гілка" : "Локальна історія",
+        ref !== branches[0] ? "Спільна доріжка з " + railName(branches[0]) : "",
+        "Показати вершину на графі",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      jump.onclick = () => track(sequence.get(point.commit.hash)!, true);
+      railBar.append(jump);
+    }
+  }
   const back = document.createElement("button"),
     next = document.createElement("button");
   back.textContent = "← Раніше";
@@ -529,7 +580,11 @@ function buildOverview(
           finish(parent.x, parent.y, parent.x + bend, child.x - bend);
         }
         ctx.strokeStyle = color;
-        ctx.lineWidth = child.commit.hash === active.hash ? 5 : 4;
+        ctx.lineWidth =
+          graph.fixed.has(order ? parent.lane : child.lane) ||
+          child.commit.hash === active.hash
+            ? 5
+            : 4;
         ctx.stroke(path);
         hits.push({
           path,
@@ -616,6 +671,26 @@ function buildOverview(
             labels.get(p)!.push(t.branch);
           }
         if (extraLabels.has(lane)) labels.set(last, [extraLabels.get(lane)!]);
+        const rails = graph.fixed.get(lane);
+        if (rails) {
+          for (const ref of rails)
+            if (ref.remote) {
+              const point = points.get(ref.hash)!;
+              labels.set(point, [
+                ...new Set([railName(ref), ...(labels.get(point) ?? [])]),
+              ]);
+            }
+          const name = railName(rails[0]);
+          if (
+            first.x < left - 80 &&
+            last.x > left + 300 &&
+            first.y > top &&
+            first.y < bottom
+          ) {
+            ctx.fillStyle = palette(lane);
+            ctx.fillText(name, left + 14 / z, first.y - 30, 210);
+          }
+        }
         const tip = labels.get(last);
         if (tip && first !== last) {
           if (!dockBottom.has(first.commit.hash)) labels.set(first, tip);
@@ -632,7 +707,8 @@ function buildOverview(
         for (const [p, names] of labels) {
           if (p.x < left - 280 || p.x > right + 280) continue;
           let text = names.join(" · ");
-          const start = p === first && !dockBottom.has(p.commit.hash);
+          const start =
+            p === first && first !== last && !dockBottom.has(p.commit.hash);
           const room = last.x - first.x;
           const limit =
             room >= 300 &&
@@ -654,7 +730,7 @@ function buildOverview(
             text += "…" + suffix;
           }
           const length = ctx.measureText(text).width;
-          const tx = start ? p.x - 40 : p.x + 30 - length,
+          const tx = start ? p.x - 40 : p.x + 24 - length,
             ty = p.y - 30;
           ctx.fillStyle = "#101620";
           ctx.fillRect(tx - 2, ty - 10, ctx.measureText(text).width + 4, 20);

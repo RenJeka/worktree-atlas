@@ -1,0 +1,13 @@
+{
+  "primary": ["main", "master", "trunk"],
+  "parallel": [
+    "stage",
+    "develop",
+    "staging",
+    "dev",
+    "production",
+    "release",
+    "qa",
+    "test"
+  ]
+}
