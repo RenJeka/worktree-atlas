@@ -5,16 +5,68 @@ const view = document.querySelector("main")!,
   card = el("card");
 const colors = ["#5ce6bc", "#bb9aff", "#95b9ef", "#ffab91", "#f29bcf"];
 let data: Snapshot | undefined, selected: TreeInfo | undefined;
-let anchor: HTMLButtonElement | null = null,
+let anchor: HTMLElement | null = null,
   pinned = false,
   timer = 0,
   requestId = 0;
+const edgeAnchor = part("span", "");
+edgeAnchor.id = "edge-anchor";
+document.body.append(edgeAnchor);
+function showEdge(
+  e: MouseEvent,
+  lock: boolean,
+  key: string,
+  color: string,
+  title: string,
+  last: CommitInfo,
+  details: () => string,
+  compare?: () => Promise<string>,
+) {
+  if (pinned && !lock) return;
+  clearTimeout(timer);
+  if (anchor === edgeAnchor && edgeAnchor.dataset.key === key) {
+    pinned ||= lock;
+    return;
+  }
+  closeCard();
+  anchor = edgeAnchor;
+  pinned = lock;
+  edgeAnchor.dataset.key = key;
+  edgeAnchor.style.left = e.clientX + "px";
+  edgeAnchor.style.top = e.clientY + "px";
+  card.classList.add("line-card");
+  card.style.setProperty("--line", color);
+  card.setAttribute("aria-label", "Деталі доріжки");
+  el("author").textContent = title;
+  el("date").textContent =
+    "Останній коміт · " +
+    last.author +
+    " · " +
+    new Date(last.date).toLocaleString("uk-UA");
+  el("hash").textContent = last.hash;
+  el("commit-refs").textContent = last.subject;
+  el("message").textContent = details();
+  if (compare) {
+    const id = requestId;
+    window.setTimeout(async () => {
+      if (id !== requestId) return;
+      const result = await compare().catch(() => "Порівняння недоступне");
+      if (id !== requestId) return;
+      el("message").append(part("p", result, "line-comparison"));
+      placeCard();
+    }, 300);
+  }
+  card.hidden = false;
+  card.scrollTop = 0;
+  placeCard();
+}
 function closeCard() {
   clearTimeout(timer);
   anchor?.classList.remove("pinned");
   anchor = null;
   pinned = false;
   card.hidden = true;
+  card.classList.remove("line-card");
   requestId++;
 }
 function deferClose() {
@@ -39,6 +91,8 @@ async function showCard(node: HTMLButtonElement, c: CommitInfo, lock: boolean) {
     node.classList.add("pinned");
   }
   if (anchor === node) return;
+  card.classList.remove("line-card");
+  card.setAttribute("aria-label", "Деталі коміту");
   anchor = node;
   const id = ++requestId;
   el("author").textContent = c.author;
@@ -54,7 +108,7 @@ async function showCard(node: HTMLButtonElement, c: CommitInfo, lock: boolean) {
       ),
     ...(data?.free ?? [])
       .filter((t) => t.hash === c.hash)
-      .map((t) => "Гілка без папки · " + t.branch),
+      .map((t) => "Вільна гілка · " + t.branch),
   ];
   el("commit-refs").textContent =
     refs.join("\n") ||
@@ -178,7 +232,16 @@ el("fit").onclick = el("reset").onclick = fitAll;
 el("plus").onclick = () => zoom(1);
 el("minus").onclick = () => zoom(-1);
 view.onwheel = (e) => {
-  if (e.ctrlKey || e.metaKey || !e.deltaY) return;
+  if (e.ctrlKey || e.metaKey) return;
+  if (e.shiftKey) {
+    e.preventDefault();
+    x -=
+      (e.deltaX || e.deltaY) *
+      (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? view.clientWidth : 1);
+    paint();
+    return;
+  }
+  if (!e.deltaY) return;
   e.preventDefault();
   const b = view.getBoundingClientRect();
   zoom(
@@ -189,15 +252,30 @@ view.onwheel = (e) => {
   );
 };
 let drag: number[] | null = null;
+let pressedAt: number[] | undefined;
+view.addEventListener("click", (e) => {
+  if (
+    !pressedAt ||
+    Math.hypot(e.clientX - pressedAt[0], e.clientY - pressedAt[1]) < 5
+  )
+    fullGraph?.inspect(e, true);
+  pressedAt = undefined;
+});
+view.onpointerleave = () => {
+  if (anchor === edgeAnchor) deferClose();
+};
 view.onpointerdown = (e) => {
   if (!e.isPrimary || e.button !== 0 || (e.target as Element).closest("button"))
     return;
+  pressedAt = [e.clientX, e.clientY];
   view.focus({ preventScroll: true });
+  if (comparing && e.target instanceof SVGPathElement) return;
   view.setPointerCapture(e.pointerId);
   drag = [e.clientX - x, e.clientY - y, e.pointerId];
   view.classList.add("drag");
 };
 view.onpointermove = (e) => {
+  if (!drag && !pinned) fullGraph?.inspect(e);
   if (drag && drag[2] === e.pointerId) {
     x = e.clientX - drag[0];
     y = e.clientY - drag[1];
@@ -263,10 +341,39 @@ function tab(folders: boolean) {
     el(key + "List").hidden = !open;
   }
 }
+for (const [id, label] of [
+  ["folders", "Worktree"],
+  ["branches", "Вільні гілки"],
+]) {
+  el(id).replaceChildren(graphKey(id === "folders", label), part("b", ""));
+}
+const hint = part("div", "", "path-hint");
+hint.hidden = true;
+hint.setAttribute("role", "tooltip");
+document.body.append(hint);
+function folderHint(button: HTMLElement, text: string) {
+  function show() {
+    const r = button.getBoundingClientRect();
+    hint.textContent = text;
+    hint.hidden = false;
+    hint.style.left =
+      Math.min(r.right + 8, innerWidth - hint.offsetWidth - 10) + "px";
+    hint.style.top =
+      Math.max(6, Math.min(r.top, innerHeight - hint.offsetHeight - 10)) + "px";
+  }
+  button.onpointerenter = button.onfocus = show;
+  button.onpointerleave = button.onblur = () => {
+    hint.hidden = true;
+  };
+}
+document.addEventListener("scroll", () => (hint.hidden = true), true);
+document.addEventListener("pointerdown", () => (hint.hidden = true), true);
+document.addEventListener("keydown", () => (hint.hidden = true), true);
 el("folders").onclick = () => tab(true);
 el("branches").onclick = () => tab(false);
 
 function render(s: Snapshot) {
+  hint.hidden = true;
   const active = activeTree(s);
   for (const id of ["overview", "compare", "toggleCatalog"])
     button(id).disabled = false;
@@ -291,7 +398,10 @@ function render(s: Snapshot) {
   function applyFilter() {
     const query = filter.value.trim().toLocaleLowerCase("uk");
     for (const choice of choices.values())
-      choice.hidden = !choice.title.toLocaleLowerCase("uk").includes(query);
+      choice.hidden = choice.parentElement!.hidden = !choice
+        .getAttribute("aria-label")!
+        .toLocaleLowerCase("uk")
+        .includes(query);
   }
   filter.oninput = applyFilter;
   filter.value = "";
@@ -305,7 +415,7 @@ function render(s: Snapshot) {
         item === active ? "● ВИ ТУТ" : item === t ? "ОГЛЯД" : "";
     }
     el("info").textContent =
-      "path" in t ? t.error || t.path : "Гілка без папки · " + t.branch;
+      "path" in t ? t.error || t.path : "Вільна гілка · " + t.branch;
     el("info").title = el("info").textContent;
     for (const id of ["go", "files", "reveal"]) el(id).hidden = !selected;
     actions();
@@ -320,7 +430,9 @@ function render(s: Snapshot) {
     list.append(
       part(
         "p",
-        key === "folders" ? "Папки на диску" : "Локальні гілки без worktree",
+        key === "folders"
+          ? "Папки на диску"
+          : "Не відкриті в жодній робочій папці",
       ),
     );
     for (const t of items) {
@@ -328,23 +440,53 @@ function render(s: Snapshot) {
       choices.set(t, b);
       b.className = "choice";
       b.setAttribute("aria-current", String(t === active));
-      b.title = "path" in t ? t.path + "\n" + branchName(t) : t.branch;
+      const wrap = part("div", "", "catalog-item");
+      wrap.append(b);
+      const folder = "path" in t;
+      const detail = folder
+        ? "Папка · " +
+          t.path +
+          "\n" +
+          (t.branch ? "Гілка · " + t.branch : "Окремий коміт · detached HEAD") +
+          (t.error ? "\n" + t.error : "")
+        : "Вільна гілка · " + t.branch;
+      b.setAttribute("aria-label", detail);
+      folderHint(b, detail);
       const row = part("div", "", "choice-title");
-      row.append(part("b", targetName(t)), part("strong", ""));
+      row.append(
+        graphKey(folder, ""),
+        part("b", targetName(t)),
+        part("strong", ""),
+      );
       b.append(row);
       if ("path" in t) {
-        b.append(
+        const sub = part("div", "", "choice-ref");
+        const status = t.error
+          ? "Помилка"
+          : t.changes.length
+            ? "Змін: " + t.changes.length
+            : "✓ Без змін";
+        sub.append(
+          t.branch ? graphKey(false, "") : part("span", "◎"),
           part("code", branchName(t)),
           part(
             "small",
-            t.error ||
-              (t.locked ? "🔒 " : "") +
-                (t.changes.length ? "Змін: " + t.changes.length : "✓ Без змін"),
+            (t.locked ? "🔒 " : "") + status,
+            t.changes.length ? "dirty" : "",
           ),
         );
+        b.append(sub);
+        const path = document.createElement("button");
+        path.className = "path-link";
+        path.textContent = "↗  " + t.path;
+        path.setAttribute("aria-label", "Відкрити у Провіднику " + t.path);
+        folderHint(path, "Відкрити у Провіднику\n" + t.path);
+        path.disabled = !!t.error;
+        path.onclick = () => revealFolder(t.path);
+        wrap.append(path);
       }
       b.onclick = () => choose(t);
-      list.append(b);
+      list.append(wrap);
     }
   }
   tab(true);
@@ -354,6 +496,7 @@ function render(s: Snapshot) {
     button("compare").setAttribute("aria-pressed", String(compare));
     closeCard();
     generation++;
+    view.style.cursor = "";
     fullGraph = undefined;
     el("summary").classList.remove("timeline");
     el("edges").hidden = compare;
@@ -419,7 +562,7 @@ async function focusHistory(s: Snapshot, active: TreeInfo, t: Target) {
     color: string,
     dash = false,
   ) {
-    const path = document.createElementNS(svg.namespaceURI, "path"),
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path"),
       mid = (x1 + x2) / 2;
     path.setAttribute(
       "d",
@@ -427,6 +570,28 @@ async function focusHistory(s: Snapshot, active: TreeInfo, t: Target) {
     );
     path.setAttribute("stroke", color);
     if (dash) path.setAttribute("stroke-dasharray", "5 7");
+    if (!dash) {
+      const item = color === colors[0] ? active : t;
+      const tip = lookup.get(item.hash)!;
+      path.style.pointerEvents = "stroke";
+      path.style.cursor = "pointer";
+      const inspect = (e: MouseEvent, lock = false) =>
+        showEdge(e, lock, item.hash + color, color, branchName(item), tip, () =>
+          [
+            "path" in item
+              ? "Папка · " + item.path + "\nЗмін: " + item.changes.length
+              : "Вільна гілка",
+            summary.textContent,
+            comparison
+              ? "Унікальних комітів · " +
+                comparison.counts[item === active ? 0 : 1]
+              : "",
+          ].join("\n"),
+        );
+      path.addEventListener("pointerenter", (e) => inspect(e as PointerEvent));
+      path.addEventListener("pointerleave", deferClose);
+      path.addEventListener("click", (e) => inspect(e as MouseEvent, true));
+    }
     svg.append(path);
   }
   function place(node: HTMLElement, a: number, b: number, color: string) {
@@ -449,7 +614,11 @@ async function focusHistory(s: Snapshot, active: TreeInfo, t: Target) {
     box.append(
       part(
         "strong",
-        item === active ? "● ВИ ТУТ" : "path" in item ? "ОГЛЯД" : "БЕЗ ПАПКИ",
+        item === active
+          ? "● ВИ ТУТ"
+          : "path" in item
+            ? "ОГЛЯД"
+            : "ВІЛЬНА ГІЛКА",
       ),
       part("b", targetName(item)),
     );
@@ -593,11 +762,13 @@ el("go").onclick = async () => {
     el("info").textContent = "Не вдалося перейти в папку";
   }
 };
-el("reveal").onclick = async () => {
-  if (selected)
-    await window.atlas
-      .reveal(selected.path)
-      .catch(() => (el("info").textContent = "Не вдалося відкрити папку"));
+async function revealFolder(path: string) {
+  await window.atlas
+    .reveal(path)
+    .catch(() => (el("info").textContent = "Не вдалося відкрити папку"));
+}
+el("reveal").onclick = () => {
+  if (selected) void revealFolder(selected.path);
 };
 el("files").onclick = () => {
   if (selected) void openFiles(selected);

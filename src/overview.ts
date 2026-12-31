@@ -47,6 +47,145 @@ function buildOverview(
   const ctx = layer.getContext("2d")!;
   const nodes = new Map<string, HTMLButtonElement>();
   const sideParents = new Set(s.commits.flatMap((c) => c.parents.slice(1)));
+  const lanes = new Map<number, GraphPoint[]>();
+  const refs = new Map<number, Target[]>();
+  for (const p of timeline) {
+    if (!lanes.has(p.lane)) lanes.set(p.lane, []);
+    lanes.get(p.lane)!.push(p);
+  }
+  for (const { point, target } of docks)
+    if (point) {
+      if (!refs.has(point.lane)) refs.set(point.lane, []);
+      refs.get(point.lane)!.push(target);
+    }
+  const hits: {
+    path: Path2D;
+    parent: GraphPoint;
+    child: GraphPoint;
+    lane: number;
+    order: number;
+  }[] = [];
+  const probe = document.createElement("canvas").getContext("2d")!;
+  function hit(e: MouseEvent) {
+    const rect = view.getBoundingClientRect();
+    const a = (e.clientX - rect.left - x) / z,
+      b = (e.clientY - rect.top - y) / z;
+    const pad = 6 / z + 2;
+    probe.lineWidth = pad * 2;
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const edge = hits[i];
+      if (a < edge.parent.x - pad || a > edge.child.x + pad) continue;
+      if (probe.isPointInStroke(edge.path, a, b)) return edge;
+    }
+  }
+  const comparisons = new Map<string, Promise<string>>();
+  function compareTip(hash: string) {
+    if (!comparisons.has(hash)) {
+      comparisons.set(
+        hash,
+        window.atlas
+          .compare(active.hash, hash)
+          .then(({ counts, bases }) =>
+            [
+              "Порівняно з папкою «" + targetName(active) + "»",
+              "Лише на цій вершині · " +
+                counts[1] +
+                "   /   Лише в активній · " +
+                counts[0],
+              bases.length
+                ? "Спільний предок · " +
+                  bases.map((c) => c.hash.slice(0, 7)).join(", ")
+                : "Немає спільного предка",
+            ].join("\n"),
+          )
+          .catch((error) => {
+            comparisons.delete(hash);
+            throw error;
+          }),
+      );
+    }
+    return comparisons.get(hash)!;
+  }
+  function inspect(e: MouseEvent, lock = false) {
+    const edge = (e.target as Element).closest("button") ? undefined : hit(e);
+    view.style.cursor = edge ? "pointer" : "";
+    if (!edge) {
+      if (anchor === edgeAnchor) deferClose();
+      return;
+    }
+    const { parent, child, lane, order } = edge;
+    const chain = lanes.get(lane)!;
+    const last = chain[chain.length - 1].commit;
+    const first = chain[0].commit;
+    const targets = refs.get(lane) ?? [];
+    const title =
+      targets
+        .filter((t) => t.hash === last.hash && t.branch)
+        .map((t) => t.branch)
+        .join(" · ") ||
+      (targets.some((t) => t.hash === last.hash)
+        ? "Окремий коміт · detached HEAD"
+        : "Доріжка історії без назви");
+    showEdge(
+      e,
+      lock,
+      parent.commit.hash + ":" + child.commit.hash,
+      palette(lane),
+      title,
+      last,
+      () => {
+        const authors = new Set(chain.map((p) => p.commit.author));
+        const merges = chain.filter((p) => p.commit.parents.length > 1).length;
+        const relation = order
+          ? "Входить у злиття"
+          : parent.lane !== child.lane
+            ? "Відгалуження"
+            : "Послідовні коміти";
+        return [
+          relation +
+            " · " +
+            parent.commit.hash.slice(0, 7) +
+            " → " +
+            child.commit.hash.slice(0, 7),
+          parent.commit.subject + " → " + child.commit.subject,
+          "",
+          "На доріжці · " + chain.length + " комітів · " + merges + " злиттів",
+          "Автори (" + authors.size + ") · " + [...authors].join(", "),
+          "Початок доріжки · " +
+            first.hash.slice(0, 7) +
+            " · " +
+            new Date(first.date).toLocaleDateString("uk-UA"),
+          ...(first.parents.length
+            ? ["Попередній коміт · " + first.parents[0].slice(0, 7)]
+            : []),
+          "",
+          ...targets.map(
+            (t) =>
+              ("path" in t
+                ? "Папка · " +
+                  t.path +
+                  "\n" +
+                  (t.error || "Змін: " + t.changes.length) +
+                  (t.locked ? " · заблокована" : "") +
+                  (t === active ? " · ви тут" : "") +
+                  "\n" +
+                  (t.branch || "detached HEAD")
+                : "Вільна гілка · " + t.branch) +
+              " · " +
+              t.hash.slice(0, 7),
+          ),
+          ...(!targets.length
+            ? ["Git не зберігає назву гілки в самому коміті."]
+            : []),
+        ].join("\n");
+      },
+      active.hash &&
+        active.hash !== last.hash &&
+        targets.some((t) => t.hash === last.hash)
+        ? () => compareTip(last.hash)
+        : undefined,
+    );
+  }
   const boxes = docks.map(({ target, x, y }) => {
     const box = document.createElement("button");
     const folder = "path" in target;
@@ -60,7 +199,7 @@ function buildOverview(
         ? "● ВИ ТУТ"
         : "path" in target
           ? "ПАПКА"
-          : "ГІЛКА БЕЗ ПАПКИ";
+          : "ВІЛЬНА ГІЛКА";
     const status =
       "path" in target && target.changes.length
         ? " · Змін: " + target.changes.length
@@ -77,14 +216,14 @@ function buildOverview(
     );
     box.setAttribute(
       "aria-label",
-      (folder ? "Worktree · " : "Гілка без папки · ") + targetName(target),
+      (folder ? "Worktree · " : "Вільна гілка · ") + targetName(target),
     );
     box.title =
       "path" in target
         ? ["Worktree", target.path, ref, target.error]
             .filter(Boolean)
             .join("\n")
-        : "Гілка без папки · " + target.branch;
+        : "Вільна гілка · " + target.branch;
     box.onclick = () => choose(target);
     map.append(box);
     return box;
@@ -104,7 +243,7 @@ function buildOverview(
   const key = part("span", "", "graph-key");
   key.append(
     graphKey(true, "Worktree"),
-    graphKey(false, "Гілка без папки"),
+    graphKey(false, "Вільна гілка"),
     part("span", "◎ Злиття"),
   );
   key.title =
@@ -157,6 +296,7 @@ function buildOverview(
       if (child.x < left - 110) continue;
       if (child.y >= top - 75 && child.y <= bottom + 75) visible.push(child);
     }
+    hits.length = 0;
     // A merge can reach the viewport even when its two endpoints are outside it.
     for (const child of timeline) {
       if (child.x < left) continue;
@@ -164,18 +304,18 @@ function buildOverview(
         const parent = points.get(hash);
         if (!parent || parent.x > right) return;
         const span = child.x - parent.x;
-        ctx.beginPath();
-        ctx.moveTo(parent.x, parent.y);
+        const path = new Path2D();
+        path.moveTo(parent.x, parent.y);
         const clearance = dockBottom.get(hash);
         if (clearance !== undefined) {
           const rail = clearance + 16;
           const radius = 24;
           const bend =
             parent.x + graphGeometry.lead + graphGeometry.dockWidth + 14;
-          ctx.lineTo(parent.x, rail - radius);
-          ctx.quadraticCurveTo(parent.x, rail, parent.x + radius, rail);
-          ctx.lineTo(bend, rail);
-          ctx.bezierCurveTo(
+          path.lineTo(parent.x, rail - radius);
+          path.quadraticCurveTo(parent.x, rail, parent.x + radius, rail);
+          path.lineTo(bend, rail);
+          path.bezierCurveTo(
             (bend + child.x) / 2,
             rail,
             child.x - Math.min(54, span / 4),
@@ -184,11 +324,11 @@ function buildOverview(
             child.y,
           );
         } else if (parent.y === child.y) {
-          ctx.lineTo(child.x, child.y);
+          path.lineTo(child.x, child.y);
         } else {
           const bend = Math.min(64, span / 2);
           const start = clearance === undefined ? bend : 16;
-          ctx.bezierCurveTo(
+          path.bezierCurveTo(
             parent.x + start,
             parent.y,
             child.x - bend,
@@ -199,7 +339,14 @@ function buildOverview(
         }
         ctx.strokeStyle = palette(order > 0 ? parent.lane : child.lane);
         ctx.lineWidth = child.commit.hash === active.hash ? 5 : 4;
-        ctx.stroke();
+        ctx.stroke(path);
+        hits.push({
+          path,
+          parent,
+          child,
+          order,
+          lane: order ? parent.lane : child.lane,
+        });
       });
     }
     // At overview scale, several HEADs can be less than a pixel apart.
@@ -239,6 +386,67 @@ function buildOverview(
       ctx.stroke();
     }
     ctx.setLineDash([]);
+    if (z >= 0.42) {
+      ctx.font = "600 15px Segoe UI";
+      ctx.textBaseline = "middle";
+      for (const [lane, items] of refs) {
+        const chain = lanes.get(lane)!;
+        const first = chain[0],
+          last = chain[chain.length - 1];
+        const labels = new Map<GraphPoint, string[]>();
+        for (const t of items)
+          if (t.branch) {
+            const p = points.get(t.hash)!;
+            if (!labels.has(p)) labels.set(p, []);
+            labels.get(p)!.push(t.branch);
+          }
+        const tip = labels.get(last);
+        if (tip && first !== last) {
+          if (!dockBottom.has(first.commit.hash)) labels.set(first, tip);
+          else {
+            ctx.fillStyle = palette(lane);
+            ctx.fillText(
+              "→ " + tip.join(" · "),
+              first.x + 46,
+              first.y - 64,
+              214,
+            );
+          }
+        }
+        for (const [p, names] of labels) {
+          if (p.x < left - 280 || p.x > right + 280) continue;
+          let text = names.join(" · ");
+          const start = p === first && !dockBottom.has(p.commit.hash);
+          const room = last.x - first.x;
+          const limit =
+            room >= 300 &&
+            labels.size <= 2 &&
+            (start ||
+              (p === last &&
+                labels.has(first) &&
+                !dockBottom.has(first.commit.hash)))
+              ? Math.min(265, room / 2 + 28)
+              : 108;
+          if (ctx.measureText(text).width > limit) {
+            const suffix = text.slice(-6);
+            text = text.slice(0, -6).slice(0, 30);
+            while (
+              text.length &&
+              ctx.measureText(text + "…" + suffix).width > limit
+            )
+              text = text.slice(0, -1);
+            text += "…" + suffix;
+          }
+          const length = ctx.measureText(text).width;
+          const tx = start ? p.x - 40 : p.x + 30 - length,
+            ty = p.y - 30;
+          ctx.fillStyle = "#101620";
+          ctx.fillRect(tx - 2, ty - 10, ctx.measureText(text).width + 4, 20);
+          ctx.fillStyle = palette(lane);
+          ctx.fillText(text, tx, ty);
+        }
+      }
+    }
     const keep = new Set<string>();
     const compact = visible.length > 900;
     map.classList.toggle("quiet", z < 0.53);
@@ -259,13 +467,9 @@ function buildOverview(
       node.classList.toggle("merge", p.commit.parents.length > 1);
       node.dataset.short = hash.slice(0, 7);
       node.dataset.picked = String(hash === picked);
-      node.classList.toggle(
-        "upper",
-        p.lane === mainLane &&
-          p.commit.parents.length <= 1 &&
-          !sideParents.has(hash),
-      );
+
       node.classList.toggle("sideParent", sideParents.has(hash));
+      node.classList.toggle("has-dock", dockBottom.has(hash));
       node.style.left = p.x + "px";
       node.style.top = p.y + "px";
       node.style.setProperty(
@@ -315,5 +519,5 @@ function buildOverview(
     if (center && dock) centerAt(dock.x, dock.y);
     else paint();
   }
-  return { draw, reset, select };
+  return { draw, reset, select, inspect };
 }

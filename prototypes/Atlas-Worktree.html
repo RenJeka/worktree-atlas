@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="uk">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Atlas · 10 способів позначити worktree</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      padding: 24px;
+      max-width: 1390px;
+      background: #0b1019;
+      color: #edf2ff;
+      font:
+        15px "Segoe UI",
+        sans-serif;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 15px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+    h1 {
+      font-size: 24px;
+      margin: 0 0 4px;
+    }
+    p {
+      color: #abc0da;
+      margin: 0;
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 525px), 1fr));
+      gap: 12px;
+    }
+    button {
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      padding: 12px 15px;
+      border: 1px solid #304157;
+      border-radius: 12px;
+      background: #111926;
+      cursor: pointer;
+    }
+    button:hover,
+    button:focus-visible {
+      border-color: #94aed7;
+    }
+    button[aria-pressed="true"] {
+      border-color: #61e4bd;
+      background: #12252b;
+    }
+    button[aria-pressed="true"] b:after {
+      content: "  ✓";
+      color: #61e4bd;
+    }
+    em,
+    output {
+      color: #61e4bd;
+      font:
+        600 15px Consolas,
+        monospace;
+    }
+    b {
+      margin-left: 12px;
+    }
+    small {
+      color: #aec0d6;
+      float: right;
+      font-size: 13px;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      margin-top: 6px;
+      font:
+        600 15px "Segoe UI",
+        sans-serif;
+      fill: #eff5ff;
+    }
+    .ref {
+      fill: #c2a6ff;
+      font:
+        14px Consolas,
+        monospace;
+    }
+    .mint {
+      fill: #61e4bd;
+    }
+    .muted {
+      fill: #b2c2db;
+      font-size: 13px;
+    }
+  </style>
+  <header>
+    <div>
+      <h1>Worktree на графі</h1>
+      <p>
+        Фіолетова лінія — історія гілки. Бірюзовий знак — папка на конкретному
+        коміті.
+      </p>
+    </div>
+    <output>Виберіть варіант ↓</output>
+  </header>
+  <main></main>
+  <script>
+    const mint = "#61e4bd",
+      purple = "#bb9aff";
+    const line = (d, c = mint, w = 2) =>
+      '<path d="' +
+      d +
+      '" stroke="' +
+      c +
+      '" stroke-width="' +
+      w +
+      '" fill="none" stroke-linecap="round"/>';
+    const rect = (x, y, w, h, r = 8, fill = "#143739", stroke = mint) =>
+      '<rect x="' +
+      x +
+      '" y="' +
+      y +
+      '" width="' +
+      w +
+      '" height="' +
+      h +
+      '" rx="' +
+      r +
+      '" fill="' +
+      fill +
+      '" stroke="' +
+      stroke +
+      '"/>';
+    const text = (x, y, t, cls = "") =>
+      '<text x="' + x + '" y="' + y + '" class="' + cls + '">' + t + "</text>";
+    const folder = (x, y, k = 1) =>
+      '<path transform="translate(' +
+      x +
+      " " +
+      y +
+      ") scale(" +
+      k +
+      ')" fill="' +
+      mint +
+      '" d="M0 0h9l4 4h13v16H0Z"/>';
+    const circle = (x, y, r, c) =>
+      '<circle cx="' +
+      x +
+      '" cy="' +
+      y +
+      '" r="' +
+      r +
+      '" fill="#101620" stroke="' +
+      c +
+      '" stroke-width="3"/>';
+    const name = (x, y) => folder(x, y - 13, 0.8) + text(x + 30, y, "Каталог");
+    const chip = (x, y) => rect(x, y, 130, 34, 17) + name(x + 13, y + 22);
+    const variants = [
+      [
+        "Прапорець",
+        "Папка над комітом",
+        line("M315 65V12") + rect(315, 9, 138, 33, 4) + name(325, 31),
+      ],
+      [
+        "Вкладка папки",
+        "Контур папки замість картки",
+        '<path d="M253 56V14Q253 8 259 8H314L324 17H397Q403 17 403 23V56Z" fill="#143739" stroke="#61e4bd" stroke-width="2"/>' +
+          text(268, 41, "Каталог", "mint") +
+          text(349, 41, " 3 зміни", "muted"),
+      ],
+      [
+        "Мітка під лінією",
+        "Граф залишається прямим",
+        line("M315 68V88") + chip(250, 87),
+      ],
+      [
+        "Виноска",
+        "Деталі збоку",
+        line("M315 65L352 29H381") +
+          rect(380, 3, 196, 52) +
+          name(394, 24) +
+          text(394, 44, "Worktree · 3 зміни", "muted"),
+      ],
+      [
+        "Кільце",
+        "Акцент на точці HEAD",
+        circle(315, 66, 23, mint) +
+          name(351, 48) +
+          text(351, 94, "Папка на диску", "muted"),
+      ],
+      [
+        "Рядок над графом",
+        "Окрема смуга для папок",
+        rect(8, 3, 584, 36, 5, "#172737", "#304658") +
+          name(264, 26) +
+          line("M315 39V57") +
+          text(22, 26, "WORKTREE", "mint"),
+      ],
+      [
+        "Значок у вузлі",
+        "Папка всередині кола",
+        circle(315, 66, 20, mint) +
+          folder(303, 56, 0.92) +
+          text(285, 28, "Каталог", "mint"),
+      ],
+      [
+        "Вертикальний маркер",
+        "Колір виділяє одну позицію",
+        rect(292, 4, 46, 120, 10, "#183739", "none") +
+          line("M315 5V122") +
+          circle(315, 66, 9, purple) +
+          name(350, 29) +
+          text(350, 104, "3 зміни", "muted"),
+      ],
+      [
+        "Дужка",
+        "Зв’язок із назвою під графом",
+        line("M290 82Q290 96 304 96H326Q340 96 340 82M315 96V107") +
+          name(262, 124),
+      ],
+      [
+        "Картка на полиці",
+        "Папка, гілка й стан окремо",
+        line("M315 75V100H357") +
+          rect(357, 76, 231, 50) +
+          name(369, 96) +
+          text(369, 116, "feature/catalog", "ref") +
+          text(518, 96, "3 зміни", "mint"),
+      ],
+    ];
+    variants.forEach(([title, hint, art], i) => {
+      const btn = document.createElement("button"),
+        id = String(i + 1).padStart(2, "0");
+      btn.setAttribute("aria-pressed", "false");
+      btn.innerHTML =
+        "<em>" +
+        id +
+        "</em><b>" +
+        title +
+        "</b><small>" +
+        hint +
+        '</small><svg viewBox="0 0 600 130" aria-hidden="true">' +
+        line("M9 66H590", purple, 3) +
+        [45, 170, 315, 465, 555].map((x) => circle(x, 66, 7, purple)).join("") +
+        text(22, 51, "feature/catalog", "ref") +
+        art +
+        "</svg>";
+      btn.onclick = () => {
+        document
+          .querySelectorAll("button")
+          .forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        document.querySelector("output").textContent =
+          "Обрано " + id + " · " + title;
+        location.hash = id;
+      };
+      document.querySelector("main").append(btn);
+      if (location.hash === "#" + id) btn.click();
+    });
+  </script>
+</html>

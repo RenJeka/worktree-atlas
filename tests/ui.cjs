@@ -1,4 +1,4 @@
-const { app } = require("electron");
+const { app, shell } = require("electron");
 app.disableHardwareAcceleration();
 const fs = require("node:fs");
 const { join } = require("node:path");
@@ -9,9 +9,18 @@ app.once("browser-window-created", (_, win) => {
   win.webContents.setBackgroundThrottling(false);
   win.webContents.on("did-finish-load", async () => {
     try {
+      const openPath = shell.openPath;
+      let revealed;
+      shell.openPath = async (path) => {
+        revealed = path;
+        return "";
+      };
       const result = await win.webContents.executeJavaScript(
         "(" + check.toString() + ")()",
       );
+      shell.openPath = openPath;
+      if (require("node:path").basename(revealed) !== "review")
+        throw Error("Wrong folder sent to Explorer");
       if (process.env.ATLAS_PREVIEW) {
         await win.webContents.executeJavaScript(
           'document.querySelector("#fit").click(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
@@ -187,6 +196,72 @@ async function check() {
     document.querySelectorAll(".node").length === 3,
     "one node per commit",
   );
+  assert(
+    q("#folders svg") &&
+      q("#branches svg") &&
+      q(".choice-ref svg") &&
+      q(".path-link") &&
+      q("#branchesList svg"),
+    "catalog icons and path",
+  );
+  const link = q(".path-link");
+  link.dispatchEvent(new PointerEvent("pointerenter"));
+  assert(
+    !q(".path-hint").hidden &&
+      q(".path-hint").textContent.includes(link.textContent.slice(3)),
+    "folder hint",
+  );
+  link.dispatchEvent(new PointerEvent("pointerleave"));
+  const activeBefore = q("#active").textContent;
+  const selectedBefore = q(".choice[aria-pressed=true]");
+  [...document.querySelectorAll(".path-link")]
+    .find((b) => b.textContent.endsWith("review"))
+    .click();
+  assert(
+    q("#active").textContent === activeBefore &&
+      selectedBefore.matches("[aria-pressed=true]"),
+    "open path without switching",
+  );
+  const surface = q("main"),
+    scene = q("#map");
+  const positions = [...scene.querySelectorAll(".node")]
+    .map((n) => n.getBoundingClientRect())
+    .sort((a, b) => a.x - b.x);
+  const coords = {
+    clientX: (positions[1].right + positions[2].left) / 2,
+    clientY: positions[1].top + positions[1].height / 2,
+    bubbles: true,
+  };
+  surface.dispatchEvent(new PointerEvent("pointermove", coords));
+  assert(
+    !card.hidden &&
+      card.classList.contains("line-card") &&
+      q("#message").textContent.includes("Автори") &&
+      q("#author").textContent.includes("main"),
+    "line hover",
+  );
+  surface.dispatchEvent(new MouseEvent("click", coords));
+  surface.dispatchEvent(new PointerEvent("pointerleave"));
+  await wait(240);
+  assert(!card.hidden, "line pin");
+  q("#close").click();
+  assert(card.hidden, "line close");
+  const original = scene.style.transform,
+    scale = q("#reset").textContent;
+  surface.dispatchEvent(
+    new WheelEvent("wheel", { shiftKey: true, deltaY: 80 }),
+  );
+  assert(
+    original !== scene.style.transform && scale === q("#reset").textContent,
+    "shift pan",
+  );
+  surface.dispatchEvent(
+    new WheelEvent("wheel", { shiftKey: true, deltaX: -80 }),
+  );
+  assert(original === scene.style.transform, "shift horizontal delta");
+  surface.dispatchEvent(new WheelEvent("wheel", { deltaY: -90, ...coords }));
+  assert(scale !== q("#reset").textContent, "wheel zoom");
+  q("#fit").click();
   q("#summary button").click();
   assert(
     q(".timeline-label").textContent.includes("Нове меню"),
@@ -278,6 +353,15 @@ async function check() {
     q("#active").textContent.includes("cart"),
     "activate " + q("#active").textContent + " " + q("#go").textContent,
   );
+  q("#fit").click();
+  surface.dispatchEvent(new PointerEvent("pointermove", coords));
+  for (let i = 0; i < 60 && !q(".line-comparison"); i++) await wait(50);
+  assert(
+    q(".line-comparison")?.textContent.includes("Спільний предок"),
+    "line comparison with active folder",
+  );
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  assert(card.hidden, "line escape");
   q("#files").click();
   for (let i = 0; i < 60 && !q("#content .dir"); i++) await wait(50);
   assert(q("#content").textContent.includes("новий файл.txt"), "files");
