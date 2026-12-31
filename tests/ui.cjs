@@ -22,6 +22,29 @@ app.once("browser-window-created", (_, win) => {
       if (require("node:path").basename(revealed) !== "review")
         throw Error("Wrong folder sent to Explorer");
       if (process.env.ATLAS_PREVIEW) {
+        await win.webContents.executeJavaScript(`(async()=>{
+          document.querySelector("#toggleCatalog").click();
+          document.querySelector("#compare").click();
+          document.querySelector("#foldersList .choice").click();
+          for(let i=0;i<50&&!document.querySelector(".diff-commit");i++) await new Promise(r=>setTimeout(r,50));
+        })()`);
+        await new Promise((r) => setTimeout(r, 300));
+        const comparison = await win.webContents.capturePage();
+        fs.writeFileSync(
+          join(__dirname, "../dist/unique.png"),
+          comparison
+            .crop({
+              x: 0,
+              y: 0,
+              width: comparison.getSize().width,
+              height: comparison.getSize().height - 110,
+            })
+            .resize({ width: 1200 })
+            .toPNG(),
+        );
+        await win.webContents.executeJavaScript(
+          'document.querySelector("#overview").click();document.querySelector("#toggleCatalog").click()',
+        );
         await win.webContents.executeJavaScript(
           'document.querySelector("#fit").click(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
         );
@@ -74,6 +97,17 @@ app.once("browser-window-created", (_, win) => {
         }
       }
       await win.webContents.executeJavaScript(
+        "(" + mergeExample.toString() + ")()",
+      );
+      if (process.env.ATLAS_PREVIEW) {
+        await new Promise((r) => setTimeout(r, 250));
+        const details = await win.webContents.capturePage();
+        fs.writeFileSync(
+          join(__dirname, "../dist/merge-details.png"),
+          details.resize({ width: 1260 }).toPNG(),
+        );
+      }
+      await win.webContents.executeJavaScript(
         'document.querySelector("#refresh").click()',
       );
       await new Promise((r) => setTimeout(r, 700));
@@ -97,6 +131,50 @@ app.once("browser-window-created", (_, win) => {
   });
 });
 require("../dist/main");
+function mergeExample() {
+  const q = (s) => document.querySelector(s);
+  const trees = [
+    { path: "Крамниця", branch: "main", hash: "f13c829", changes: [] },
+  ];
+  const commits = [
+    ["f13c829", ["010abc1"], "Оновити меню"],
+    ["010abc1", ["aa092c4", "fe55310"], "Merge branch 'feat/shop' into 'main'"],
+    ["fe55310", ["b1231ef"], "Фільтр за ціною"],
+    ["b1231ef", ["047c302"], "Пошук товарів"],
+    ["aa092c4", ["047c302"], "Кошик"],
+    ["047c302", [], "Початок"],
+  ].map(([hash, parents, subject]) => ({
+    hash,
+    parents,
+    subject,
+    author: "Atlas",
+    date: "2026-01-01",
+  }));
+  render({
+    trees,
+    free: [],
+    commits,
+    root: trees[0].path,
+    active: trees[0].path,
+  });
+  q("#fit").click();
+  const center = (short) => {
+    const r = q('[data-short="' + short + '"]').getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  };
+  const [x1, y1] = center("fe55310"),
+    [x2, y2] = center("010abc1");
+  q("main").dispatchEvent(
+    new MouseEvent("click", { clientX: (x1 + x2) / 2, clientY: (y1 + y2) / 2 }),
+  );
+  if (
+    !q(".edge-flow")?.textContent.includes("Входить у злиття") ||
+    q(".flow-row:last-child code").textContent !== "010abc1" ||
+    !q("#author").textContent.includes("↳ feat/shop") ||
+    !q(".detail-row").textContent.includes("feat/shop → main")
+  )
+    throw Error("merge direction");
+}
 function manyBranches() {
   const commits = [];
   const add = (hash, parents, subject) =>
@@ -332,7 +410,7 @@ async function check() {
   for (let i = 0; i < 50 && !q(".commit-file"); i++) await wait(50);
   const line = q(".commit-file");
   assert(
-    line.title.includes("commercial/довга") &&
+    line.dataset.hint.includes("commercial/довга") &&
       line.scrollWidth <= line.clientWidth &&
       line.querySelector(".commit-name").scrollHeight <= 24,
     "single file line",
@@ -350,6 +428,18 @@ async function check() {
   q("#compare").click();
   for (let i = 0; i < 60 && !q(".endpoint"); i++) await wait(50);
   assert(q("#summary").textContent.includes("містить усі"), "ancestor");
+  assert(
+    document.querySelectorAll(".diff-commit").length === 2 &&
+      q(".diff-side:last-child p"),
+    "unique commits",
+  );
+  q(".diff-commit").click();
+  assert(
+    !card.hidden &&
+      q("#hash").textContent.startsWith(q(".diff-commit code").textContent),
+    "comparison drilldown",
+  );
+  q("#close").click();
   q("#overview").click();
   assert(
     document.querySelectorAll(".endpoint").length === 4,
@@ -390,7 +480,7 @@ async function check() {
   assert(q("#content .badge") && q("#content svg"), "icons and statuses");
   q("#content .dir").click();
   q("#content .dir[aria-expanded=false]").click();
-  q("#content [title^='docs/design/colors.md']").click();
+  q("#content [data-hint^='docs/design/colors.md']").click();
   for (let i = 0; i < 40 && q("#preview").textContent !== "# Кольори"; i++)
     await wait(50);
   assert(q("#preview").textContent === "# Кольори", "text preview");

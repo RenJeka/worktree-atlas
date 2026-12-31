@@ -25,7 +25,16 @@ test("Граф Git зберігає початки доріжок, detached HEAD
   f.git("switch", "main");
   f.git("merge", "--no-ff", "-m", "Злиття", "docs");
   f.git("branch", "alias", "docs");
+  f.git("update-ref", "refs/remotes/origin/docs", "docs");
+  f.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/docs");
   const s = await snapshot(f.root);
+  assert.deepEqual(s.remoteTips, [
+    {
+      hash: s.trees.find((t) => t.branch === "docs").hash,
+      branch: "origin/docs",
+    },
+  ]);
+  assert.ok(!s.free.some((t) => t.branch.startsWith("origin/")));
   const g = layoutGraph(s.commits, [...s.trees, ...s.free]);
   const bySubject = (subject) =>
     g.timeline.find((p) => p.commit.subject === subject);
@@ -65,6 +74,21 @@ test("Граф Git зберігає початки доріжок, detached HEAD
     for (const hash of point.commit.parents)
       assert.ok(g.points.get(hash).x < point.x);
   }
+});
+
+test("Назву з повідомлення злиття отримує лише його другий батько", () => {
+  const { mergeSources } = require("../dist/graph-layout");
+  const subject = "Merge branch 'feat/shop' into 'main'";
+  const sources = mergeSources([
+    { hash: "m", parents: ["base", "topic"], subject },
+    { hash: "n", parents: ["base", "a", "b"], subject },
+    { hash: "c", parents: ["base"], subject },
+    { hash: "p", parents: ["base", "other"], subject: "Update docs" },
+  ]);
+  assert.deepEqual(
+    [...sources],
+    [["topic", [{ name: "feat/shop", into: "main", hash: "m" }]]],
+  );
 });
 
 test("Граф залишає картку worktree у репозиторії без комітів", () => {
@@ -137,4 +161,31 @@ test("Worktree переходить зі спільного HEAD на власн
   assert.equal(g.docks[0].point, next);
   assert.equal(g.docks[0].y, next.y + graphGeometry.shelf);
   assert.ok(g.docks[1].y + graphGeometry.dockHeight / 2 < work.y);
+});
+
+test("При порівнянні враховано злиття та спільні коміти", () => {
+  const { uniqueCommits } = require("../dist/graph-layout");
+  const commits = [
+    { hash: "m", parents: ["l", "topic"] },
+    { hash: "r", parents: ["topic"] },
+    { hash: "l", parents: ["root"] },
+    { hash: "topic", parents: ["root"] },
+    { hash: "root", parents: [] },
+  ];
+  const only = (a, b) =>
+    uniqueCommits(commits, a, b).map((side) => side.map((c) => c.hash));
+  assert.deepEqual(only("m", "r"), [["m", "l"], ["r"]]);
+  assert.deepEqual(only("topic", "m"), [[], ["m", "l"]]);
+  assert.deepEqual(only("m", "m"), [[], []]);
+});
+
+test("Стрілка наближається до злиття вздовж кривої, лишає місце для вузла", () => {
+  const { mergeArrow } = require("../dist/graph-layout");
+  for (const y of [-350, 0, 350])
+    for (const zoom of [0.25, 1, 3]) {
+      const { tip, base } = mergeArrow({ x: 156, y: 0 }, 0, y, 64, 92, zoom);
+      assert.ok(tip.x > base.x && tip.x < 156);
+      assert.ok(Math.abs(tip.y) <= Math.abs(base.y));
+      assert.ok(Math.hypot(156 - tip.x, tip.y) > 15);
+    }
 });

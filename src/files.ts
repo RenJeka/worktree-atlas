@@ -35,10 +35,10 @@ async function openFiles(tree: TreeInfo) {
   changed.checked = false;
   changed.disabled = search.disabled = true;
   el("caption").textContent = nameOf(tree.path);
-  el("caption").title = tree.path;
+  el("caption").dataset.hint = tree.path;
   el("file-count").textContent = "";
   title.textContent = "Перегляд";
-  title.title = "";
+  title.dataset.hint = "";
   size.textContent = "";
   panel.textContent = "Виберіть файл ліворуч";
   content.textContent = "Читаю файли…";
@@ -89,7 +89,7 @@ async function openFiles(tree: TreeInfo) {
     }
     fileButtons.get(current)?.setAttribute("aria-current", "true");
     title.textContent = current;
-    title.title = current;
+    title.dataset.hint = current;
     size.textContent = state(file)?.label ?? "";
     panel.textContent = "Завантаження…";
     panel.scrollTop = panel.scrollLeft = 0;
@@ -129,15 +129,15 @@ async function openFiles(tree: TreeInfo) {
     const type =
       matches.get(key) ?? matches.get(key.split(".").pop()!) ?? theme.fallback;
     node.append(fileGlyph(theme, type), part("span", name, "basename"));
-    node.title = file.name;
+    node.dataset.hint = file.name;
     if (file.status) {
       const style = state(file);
       const label = style?.label ?? "Зміни";
       const badge = part("b", file.status.trim(), "badge");
       badge.style.color = style?.color ?? "white";
       badge.setAttribute("aria-label", label);
-      node.title += " · " + label + (file.from ? " ← " + file.from : "");
-      badge.title = node.title;
+      node.dataset.hint += " · " + label + (file.from ? " ← " + file.from : "");
+
       node.append(badge);
     }
     if (current === file.name) node.setAttribute("aria-current", "true");
@@ -170,7 +170,7 @@ async function openFiles(tree: TreeInfo) {
       part("span", label, "basename"),
       part("small", String(count)),
     );
-    button.title = path;
+    button.dataset.hint = path;
     button.onclick = () => {
       if (search.value.trim() || changed.checked) {
         if (open) collapsed.add(path);

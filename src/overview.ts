@@ -46,7 +46,6 @@ function buildOverview(
   const layer = el("edges") as HTMLCanvasElement;
   const ctx = layer.getContext("2d")!;
   const nodes = new Map<string, HTMLButtonElement>();
-  const sideParents = new Set(s.commits.flatMap((c) => c.parents.slice(1)));
   const lanes = new Map<number, GraphPoint[]>();
   const refs = new Map<number, Target[]>();
   for (const p of timeline) {
@@ -58,6 +57,23 @@ function buildOverview(
       if (!refs.has(point.lane)) refs.set(point.lane, []);
       refs.get(point.lane)!.push(target);
     }
+  const sources = mergeSources(s.commits);
+  const remote = new Map<string, string[]>();
+  for (const { hash, branch } of s.remoteTips ?? []) {
+    if (!remote.has(hash)) remote.set(hash, []);
+    remote.get(hash)!.push(branch);
+  }
+  const extraLabels = new Map<number, string>();
+  for (const [lane, chain] of lanes) {
+    const hash = chain.at(-1)!.commit.hash;
+    if (refs.get(lane)?.some((t) => t.hash === hash)) continue;
+    const names = new Set(sources.get(hash)?.map((m) => m.name));
+    if (remote.has(hash))
+      extraLabels.set(lane, "☁ " + remote.get(hash)!.join(" · "));
+    else if (names.size === 1) extraLabels.set(lane, "↳ " + [...names][0]);
+    else continue;
+    if (!refs.has(lane)) refs.set(lane, []);
+  }
   const hits: {
     path: Path2D;
     parent: GraphPoint;
@@ -123,9 +139,10 @@ function buildOverview(
         .filter((t) => t.hash === last.hash && t.branch)
         .map((t) => t.branch)
         .join(" · ") ||
+      extraLabels.get(lane) ||
       (targets.some((t) => t.hash === last.hash)
         ? "Окремий коміт · detached HEAD"
-        : "Доріжка історії без назви");
+        : "Історія без назви гілки");
     showEdge(
       e,
       lock,
@@ -141,43 +158,114 @@ function buildOverview(
           : parent.lane !== child.lane
             ? "Відгалуження"
             : "Послідовні коміти";
-        return [
-          relation +
-            " · " +
-            parent.commit.hash.slice(0, 7) +
-            " → " +
-            child.commit.hash.slice(0, 7),
-          parent.commit.subject + " → " + child.commit.subject,
-          "",
-          "На доріжці · " + chain.length + " комітів · " + merges + " злиттів",
-          "Автори (" + authors.size + ") · " + [...authors].join(", "),
-          "Початок доріжки · " +
+        const panel = part("div", "", "edge-details");
+        if (remote.has(last.hash))
+          panel.append(
+            detailRow("Віддалені", remote.get(last.hash)!.join(", ")),
+          );
+        for (const m of sources.get(last.hash) ?? []) {
+          panel.append(
+            detailRow(
+              "Із запису злиття",
+              m.name +
+                (m.into ? " → " + m.into : "") +
+                " · " +
+                m.hash.slice(0, 8),
+            ),
+          );
+          for (const tip of s.remoteTips ?? []) {
+            if (
+              tip.hash !== last.hash &&
+              tip.branch.slice(tip.branch.indexOf("/") + 1) === m.name
+            )
+              panel.append(
+                detailRow(
+                  "Та сама назва",
+                  tip.branch + " · " + tip.hash.slice(0, 8) + " (інший коміт)",
+                ),
+              );
+          }
+        }
+        const flow = part("section", "", "edge-flow");
+        flow.append(part("strong", relation));
+        for (const [i, p] of [parent, child].entries()) {
+          const row = part("div", "", "flow-row");
+          const names = (refs.get(p.lane) ?? [])
+            .filter(
+              (t) =>
+                t.branch && t.hash === lanes.get(p.lane)!.at(-1)!.commit.hash,
+            )
+            .map((t) => t.branch);
+          row.style.setProperty("--tone", palette(p.lane));
+          row.append(
+            part("small", i ? "Куди" : "Звідки"),
+            part("code", p.commit.hash.slice(0, 7)),
+            part("div", p.commit.subject),
+          );
+          if (!names.length && extraLabels.has(p.lane))
+            names.push(extraLabels.get(p.lane)!);
+          if (names.length) row.append(part("em", names.join(" · ")));
+          flow.append(row);
+        }
+        const stats = part("section", "", "edge-stats");
+        for (const [label, value] of [
+          ["Коміти", chain.length],
+          ["Злиття", merges],
+          ["Автори", authors.size],
+        ]) {
+          const cell = part("div", "");
+          cell.append(part("b", String(value)), part("small", String(label)));
+          stats.append(cell);
+        }
+        panel.append(
+          flow,
+          stats,
+          detailRow("Автори", [...authors].join(", ")),
+          detailRow(
+            "Початок",
             first.hash.slice(0, 7) +
-            " · " +
-            new Date(first.date).toLocaleDateString("uk-UA"),
-          ...(first.parents.length
-            ? ["Попередній коміт · " + first.parents[0].slice(0, 7)]
-            : []),
-          "",
-          ...targets.map(
-            (t) =>
-              ("path" in t
-                ? "Папка · " +
-                  t.path +
-                  "\n" +
-                  (t.error || "Змін: " + t.changes.length) +
-                  (t.locked ? " · заблокована" : "") +
-                  (t === active ? " · ви тут" : "") +
-                  "\n" +
-                  (t.branch || "detached HEAD")
-                : "Вільна гілка · " + t.branch) +
               " · " +
-              t.hash.slice(0, 7),
+              new Date(first.date).toLocaleDateString("uk-UA"),
           ),
-          ...(!targets.length
-            ? ["Git не зберігає назву гілки в самому коміті."]
-            : []),
-        ].join("\n");
+        );
+        if (first.parents.length)
+          panel.append(detailRow("Перед ним", first.parents[0].slice(0, 7)));
+        for (const t of targets) {
+          const folder = "path" in t;
+          const group = part("section", "", folder ? "edge-tree" : "edge-free");
+          group.append(
+            graphKey(folder, folder ? targetName(t) : t.branch),
+            part(
+              "code",
+              (folder ? (t.branch || "detached HEAD") + " · " : "") +
+                t.hash.slice(0, 7),
+            ),
+          );
+          if (folder)
+            group.append(
+              part("div", t.path),
+              part(
+                "small",
+                [
+                  t.error || "Змін: " + t.changes.length,
+                  t.locked ? "Заблоковано" : "",
+                  t === active ? "Ви тут" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              ),
+            );
+          panel.append(group);
+        }
+        if (!targets.length)
+          panel.append(
+            part(
+              "small",
+              "На кінцевий коміт не вказує жодна локальна гілка чи робоча папка.",
+              "edge-note",
+            ),
+          );
+        return panel;
       },
       active.hash &&
         active.hash !== last.hash &&
@@ -227,7 +315,7 @@ function buildOverview(
       "aria-label",
       (folder ? "Worktree · " : "Вільна гілка · ") + targetName(target),
     );
-    box.title =
+    box.dataset.hint =
       "path" in target
         ? ["Worktree · " + relation + status, target.path, ref, target.error]
             .filter(Boolean)
@@ -253,10 +341,10 @@ function buildOverview(
   key.append(
     graphKey(true, "Worktree"),
     graphKey(false, "Вільна гілка"),
-    part("span", "◎ Злиття"),
+    part("span", "➜ ◎ Злиття"),
   );
-  key.title =
-    "Лінії з’єднують коміти. Після злиття історія залишається, навіть якщо гілку видалено.";
+  key.dataset.hint =
+    "Стрілка показує напрямок злиття.\n↳ Назва із запису злиття\n☁ Збережена віддалена гілка";
   summary.replaceChildren(legend, back, label, next, key);
   summary.classList.add("timeline");
   let index = sequence.get(active.hash) ?? timeline.length - 1;
@@ -266,7 +354,7 @@ function buildOverview(
     label.textContent = point
       ? point.commit.hash.slice(0, 7) + "  ·  " + point.commit.subject
       : "Історія порожня";
-    label.title = label.textContent;
+    label.dataset.hint = label.textContent;
     back.disabled = index <= 0;
     next.disabled = index >= timeline.length - 1;
     for (const [hash, node] of nodes)
@@ -306,6 +394,8 @@ function buildOverview(
       if (child.y >= top - 75 && child.y <= bottom + 75) visible.push(child);
     }
     hits.length = 0;
+    const arrows: { shape: ReturnType<typeof mergeArrow>; color: string }[] =
+      [];
     // A merge can reach the viewport even when its two endpoints are outside it.
     for (const child of timeline) {
       if (child.x < left) continue;
@@ -314,6 +404,18 @@ function buildOverview(
         if (!parent || parent.x > right) return;
         const span = child.x - parent.x;
         const path = new Path2D();
+        const color = palette(order > 0 ? parent.lane : child.lane);
+        function finish(x0: number, y0: number, x1: number, x2: number) {
+          path.bezierCurveTo(x1, y0, x2, child.y, child.x, child.y);
+          if (
+            order > 0 &&
+            z >= 0.23 &&
+            child.x < right + 90 &&
+            child.y >= top - 90 &&
+            child.y <= bottom + 90
+          )
+            arrows.push({ shape: mergeArrow(child, x0, y0, x1, x2, z), color });
+        }
         path.moveTo(parent.x, parent.y);
         const clearance = dockBottom.get(hash);
         if (graph.shelves.has(hash) && child.y <= parent.y) {
@@ -321,16 +423,7 @@ function buildOverview(
           const bend =
             parent.x + graphGeometry.lead + graphGeometry.dockWidth + 12;
           path.lineTo(bend, parent.y);
-          if (child.y === parent.y) path.lineTo(child.x, child.y);
-          else
-            path.bezierCurveTo(
-              bend + 36,
-              parent.y,
-              child.x - 36,
-              child.y,
-              child.x,
-              child.y,
-            );
+          finish(bend, parent.y, bend + 36, child.x - 36);
         } else if (clearance !== undefined) {
           const rail = clearance + 16;
           const radius = 24;
@@ -339,29 +432,17 @@ function buildOverview(
           path.lineTo(parent.x, rail - radius);
           path.quadraticCurveTo(parent.x, rail, parent.x + radius, rail);
           path.lineTo(bend, rail);
-          path.bezierCurveTo(
-            (bend + child.x) / 2,
+          finish(
+            bend,
             rail,
+            (bend + child.x) / 2,
             child.x - Math.min(54, span / 4),
-            child.y,
-            child.x,
-            child.y,
           );
-        } else if (parent.y === child.y) {
-          path.lineTo(child.x, child.y);
         } else {
           const bend = Math.min(64, span / 2);
-          const start = clearance === undefined ? bend : 16;
-          path.bezierCurveTo(
-            parent.x + start,
-            parent.y,
-            child.x - bend,
-            child.y,
-            child.x,
-            child.y,
-          );
+          finish(parent.x, parent.y, parent.x + bend, child.x - bend);
         }
-        ctx.strokeStyle = palette(order > 0 ? parent.lane : child.lane);
+        ctx.strokeStyle = color;
         ctx.lineWidth = child.commit.hash === active.hash ? 5 : 4;
         ctx.stroke(path);
         hits.push({
@@ -372,6 +453,23 @@ function buildOverview(
           lane: order ? parent.lane : child.lane,
         });
       });
+    }
+    for (const {
+      shape: { tip, base, angle, size },
+      color,
+    } of arrows) {
+      const dx = Math.sin(angle) * 7 * size,
+        dy = Math.cos(angle) * 7 * size;
+      ctx.beginPath();
+      ctx.moveTo(tip.x, tip.y);
+      ctx.lineTo(base.x - dx, base.y + dy);
+      ctx.lineTo(base.x + dx, base.y - dy);
+      ctx.closePath();
+      ctx.strokeStyle = "#101620";
+      ctx.lineWidth = 3 * size;
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.fill();
     }
     // At overview scale, several HEADs can be less than a pixel apart.
     // Spread only their badges, keeping each leader anchored to its commit.
@@ -431,6 +529,7 @@ function buildOverview(
             if (!labels.has(p)) labels.set(p, []);
             labels.get(p)!.push(t.branch);
           }
+        if (extraLabels.has(lane)) labels.set(last, [extraLabels.get(lane)!]);
         const tip = labels.get(last);
         if (tip && first !== last) {
           if (!dockBottom.has(first.commit.hash)) labels.set(first, tip);
@@ -499,7 +598,13 @@ function buildOverview(
       node.dataset.short = hash.slice(0, 7);
       node.dataset.picked = String(hash === picked);
 
-      node.classList.toggle("sideParent", sideParents.has(hash));
+      node.classList.toggle(
+        "upper",
+        p.commit.parents.length > 1 &&
+          p.lane === mainLane &&
+          !dockBottom.has(hash) &&
+          p !== lanes.get(p.lane)?.[0],
+      );
       node.classList.toggle("has-dock", dockBottom.has(hash));
       node.style.left = p.x + "px";
       node.style.top = p.y + "px";

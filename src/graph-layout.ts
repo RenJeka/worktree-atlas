@@ -172,5 +172,87 @@ function layoutGraph<T extends { hash: string; branch: string; path?: string }>(
   };
 }
 
+// Git supplies children before parents. Propagate one bit per tip through
+// every parent, including the second and later parents of merges.
+function uniqueCommits(commits: CommitInfo[], left: string, right: string) {
+  const mask = new Map<string, number>([
+    [left, 1],
+    [right, left === right ? 3 : 2],
+  ]);
+  const sides: CommitInfo[][] = [[], []];
+  for (const c of commits) {
+    const side = mask.get(c.hash);
+    if (!side) continue;
+    if (side !== 3) sides[side - 1].push(c);
+    for (const hash of c.parents) mask.set(hash, (mask.get(hash) ?? 0) | side);
+  }
+  return sides;
+}
+
+// Walk the final cubic backwards from the merge. Its tangent at t=1
+// is horizontal even when the incoming line is almost vertical.
+function mergeArrow(
+  child: { x: number; y: number },
+  startX: number,
+  startY: number,
+  controlX: number,
+  endControlX: number,
+  scale: number,
+) {
+  const size = Math.max(1, 0.76 / scale);
+  function offset(distance: number) {
+    let lo = 0,
+      hi = 1;
+    for (let i = 0; i < 12; i++) {
+      const t = (lo + hi) / 2,
+        u = 1 - t;
+      const dx =
+        3 * u * u * t * (child.x - endControlX) +
+        3 * u * t * t * (child.x - controlX) +
+        t * t * t * (child.x - startX);
+      const dy = t * t * (3 - 2 * t) * (child.y - startY);
+      if (Math.hypot(dx, dy) < distance) lo = t;
+      else hi = t;
+    }
+    const t = hi,
+      u = 1 - t;
+    return {
+      x:
+        u * u * u * child.x +
+        3 * u * u * t * endControlX +
+        3 * u * t * t * controlX +
+        t * t * t * startX,
+      y: child.y + t * t * (3 - 2 * t) * (startY - child.y),
+    };
+  }
+  const tip = offset(16 + 3 * size),
+    base = offset(16 + 17 * size);
+  return { tip, base, angle: Math.atan2(tip.y - base.y, tip.x - base.x), size };
+}
+// A merge subject is evidence about the second parent, never a live ref.
+function mergeSources(commits: CommitInfo[]) {
+  const result = new Map<
+    string,
+    { name: string; into?: string; hash: string }[]
+  >();
+  for (const c of commits) {
+    if (c.parents.length !== 2) continue;
+    const match =
+      /^Merge (?:branch|remote-tracking branch) '([^'\s]+)'(?: into '?([^'\s]+)'?)?$/.exec(
+        c.subject,
+      );
+    if (!match) continue;
+    const tip = c.parents[1];
+    if (!result.has(tip)) result.set(tip, []);
+    result.get(tip)!.push({ name: match[1], into: match[2], hash: c.hash });
+  }
+  return result;
+}
 if (typeof module !== "undefined")
-  module.exports = { layoutGraph, graphGeometry };
+  module.exports = {
+    layoutGraph,
+    graphGeometry,
+    uniqueCommits,
+    mergeArrow,
+    mergeSources,
+  };

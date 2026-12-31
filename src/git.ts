@@ -74,24 +74,27 @@ export async function snapshot(folder: string): Promise<Snapshot> {
   const refs = await git(
     root,
     "for-each-ref",
-    "--format=%(objectname) %(refname:strip=2)",
+    "--format=%(objectname) %(refname) %(symref)",
     "refs/heads",
+    "refs/remotes",
   );
-  const free = refs
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map((line) => {
-      const [hash, branch] = line.split(" ");
-      return { hash, branch };
-    })
-    .filter((b) => !trees.some((t) => t.branch === b.branch));
+  const free: Snapshot["free"] = [],
+    remoteTips: Snapshot["remoteTips"] = [];
+  for (const line of refs.split(/\r?\n/)) {
+    const [hash, ref, symbolic] = line.split(" ");
+    if (!ref || symbolic) continue;
+    const branch = ref.split("/").slice(2).join("/");
+    if (ref.startsWith("refs/remotes/")) remoteTips.push({ hash, branch });
+    else if (!trees.some((t) => t.branch === branch))
+      free.push({ hash, branch });
+  }
   // Include detached worktrees too. Topological order puts children before parents.
   const tips = [...new Set(trees.map((t) => t.hash).filter(Boolean))];
   const commits =
     tips.length || free.length
       ? await readCommits(root, "--topo-order", "--branches", ...tips)
       : [];
-  return { root, active: root, trees, free, commits };
+  return { root, active: root, trees, free, remoteTips, commits };
 }
 
 async function readCommits(root: string, ...args: string[]) {

@@ -18,6 +18,7 @@ interface Snapshot {
   active: string;
   trees: TreeInfo[];
   free: { branch: string; hash: string }[];
+  remoteTips: { branch: string; hash: string }[];
   commits: CommitInfo[];
 }
 interface FileEntry {

@@ -12,6 +12,11 @@ let anchor: HTMLElement | null = null,
 const edgeAnchor = part("span", "");
 edgeAnchor.id = "edge-anchor";
 document.body.append(edgeAnchor);
+function detailRow(label: string, value: string) {
+  const row = part("div", "", "detail-row");
+  row.append(part("small", label), part("div", value));
+  return row;
+}
 function showEdge(
   e: MouseEvent,
   lock: boolean,
@@ -19,7 +24,7 @@ function showEdge(
   color: string,
   title: string,
   last: CommitInfo,
-  details: () => string,
+  details: () => HTMLElement,
   compare?: () => Promise<string>,
 ) {
   if (pinned && !lock) return;
@@ -45,7 +50,7 @@ function showEdge(
     new Date(last.date).toLocaleString("uk-UA");
   el("hash").textContent = last.hash;
   el("commit-refs").textContent = last.subject;
-  el("message").textContent = details();
+  el("message").replaceChildren(details());
   if (compare) {
     const id = requestId;
     window.setTimeout(async () => {
@@ -92,27 +97,33 @@ async function showCard(node: HTMLButtonElement, c: CommitInfo, lock: boolean) {
   }
   if (anchor === node) return;
   card.classList.remove("line-card");
+  card.style.setProperty(
+    "--line",
+    node.style.getPropertyValue("--c") || colors[0],
+  );
   card.setAttribute("aria-label", "Деталі коміту");
   anchor = node;
   const id = ++requestId;
   el("author").textContent = c.author;
   el("date").textContent = new Date(c.date).toLocaleString("uk-UA");
   el("hash").textContent = c.hash;
-  const refs = [
-    ...(c.parents.length > 1 ? ["Злиття · батьків: " + c.parents.length] : []),
-    ...(data?.trees ?? [])
-      .filter((t) => t.hash === c.hash)
-      .map(
-        (t) =>
-          "Worktree · " + targetName(t) + " · " + (t.branch || "detached HEAD"),
+  const refs = el("commit-refs");
+  refs.replaceChildren();
+  if (c.parents.length > 1)
+    refs.append(
+      part("span", "◎ Злиття · " + c.parents.length + " батьків", "merge-tag"),
+    );
+  for (const t of [...(data?.trees ?? []), ...(data?.free ?? [])]) {
+    if (t.hash !== c.hash) continue;
+    refs.append(
+      graphKey(
+        "path" in t,
+        "path" in t
+          ? targetName(t) + " · " + (t.branch || "detached HEAD")
+          : t.branch,
       ),
-    ...(data?.free ?? [])
-      .filter((t) => t.hash === c.hash)
-      .map((t) => "Вільна гілка · " + t.branch),
-  ];
-  el("commit-refs").textContent =
-    refs.join("\n") ||
-    "Коміт історії · тут немає вершини локальної гілки чи worktree";
+    );
+  }
   el("message").textContent = c.subject;
   el("commit-changes").textContent = "Читаю зміни…";
   card.hidden = false;
@@ -153,7 +164,7 @@ async function showCard(node: HTMLButtonElement, c: CommitInfo, lock: boolean) {
         theme.fallback;
       const state = theme.states[file.status];
       const row = part("div", "", "commit-file");
-      row.title =
+      row.dataset.hint =
         (state?.label ?? file.status) +
         " · " +
         file.name +
@@ -352,20 +363,52 @@ hint.hidden = true;
 hint.setAttribute("role", "tooltip");
 document.body.append(hint);
 function folderHint(button: HTMLElement, text: string) {
-  function show() {
-    const r = button.getBoundingClientRect();
-    hint.textContent = text;
-    hint.hidden = false;
-    hint.style.left =
-      Math.min(r.right + 8, innerWidth - hint.offsetWidth - 10) + "px";
-    hint.style.top =
-      Math.max(6, Math.min(r.top, innerHeight - hint.offsetHeight - 10)) + "px";
-  }
-  button.onpointerenter = button.onfocus = show;
-  button.onpointerleave = button.onblur = () => {
-    hint.hidden = true;
-  };
+  button.dataset.hint = text;
 }
+function showHint(e: Event) {
+  if (!(e.target instanceof Element)) return;
+  const button = e.target.closest<HTMLElement>("[data-hint]");
+  const text = button?.dataset.hint;
+  if (!button || !text) return;
+  const host = button.closest("dialog") ?? document.body;
+  if (hint.parentElement !== host) host.append(hint);
+  const r = button.getBoundingClientRect();
+  const lines = text.split("\n");
+  hint.replaceChildren(
+    ...lines.map((line, i) =>
+      part("div", line, i ? "hint-detail" : "hint-heading"),
+    ),
+  );
+  hint.style.setProperty(
+    "--hint",
+    button.style.getPropertyValue("--c") ||
+      button.querySelector<HTMLElement>(".badge")?.style.color ||
+      (button.closest("#branchesList") ? "#ffcc75" : colors[0]),
+  );
+  hint.hidden = false;
+  const right = r.right + 10;
+  const left =
+    right + hint.offsetWidth < innerWidth
+      ? right
+      : r.left - hint.offsetWidth - 10;
+  hint.style.left =
+    Math.max(
+      6,
+      Math.min(left > 0 ? left : r.left, innerWidth - hint.offsetWidth - 8),
+    ) + "px";
+  hint.style.top =
+    Math.max(
+      6,
+      Math.min(
+        left > 0 ? r.top : r.bottom + 6,
+        innerHeight - hint.offsetHeight - 8,
+      ),
+    ) + "px";
+}
+for (const event of ["pointerenter", "focusin"])
+  document.addEventListener(event, showHint, true);
+for (const event of ["pointerleave", "focusout", "close"])
+  document.addEventListener(event, () => (hint.hidden = true), true);
 document.addEventListener("scroll", () => (hint.hidden = true), true);
 document.addEventListener("pointerdown", () => (hint.hidden = true), true);
 document.addEventListener("keydown", () => (hint.hidden = true), true);
@@ -390,7 +433,7 @@ function render(s: Snapshot) {
   el("active").hidden = false;
   el("active").textContent =
     "● ВИ ТУТ　" + branchName(active) + " / " + targetName(active);
-  el("active").title = active.path;
+  el("active").dataset.hint = active.path;
   el("project").textContent = nameOf(s.trees[0].path);
   const initial = s.trees.find((t) => t.path === selected?.path) ?? active;
   const choices = new Map<Target, HTMLButtonElement>();
@@ -416,7 +459,7 @@ function render(s: Snapshot) {
     }
     el("info").textContent =
       "path" in t ? t.error || t.path : "Вільна гілка · " + t.branch;
-    el("info").title = el("info").textContent;
+    el("info").dataset.hint = el("info").textContent;
     for (const id of ["go", "files", "reveal"]) el(id).hidden = !selected;
     actions();
     if (comparing) void focusHistory(s, active, t);
@@ -492,6 +535,8 @@ function render(s: Snapshot) {
   tab(true);
   function mode(compare: boolean) {
     comparing = compare;
+    el("differences").hidden = true;
+    el("differences").replaceChildren();
     button("overview").setAttribute("aria-pressed", String(!compare));
     button("compare").setAttribute("aria-pressed", String(compare));
     closeCard();
@@ -526,7 +571,64 @@ function render(s: Snapshot) {
   };
 }
 
+function showDifferences(
+  s: Snapshot,
+  active: TreeInfo,
+  other: Target,
+  counts: number[],
+  accent: string,
+) {
+  const panel = el("differences");
+  const sides = uniqueCommits(s.commits, active.hash, other.hash);
+  [active, other].forEach((target, i) => {
+    const col = part("section", "", "diff-side");
+    const color = i ? accent : colors[0];
+    col.style.setProperty("--tone", color);
+    const head = part("div", "", "diff-heading");
+    const name = part(
+      "strong",
+      (i ? "Вибрана" : "Активна") + " · " + targetName(target),
+    );
+    name.dataset.hint = branchName(target);
+    head.append(name, part("span", "Лише тут · " + counts[i]));
+    const list = part("div", "", "diff-commits");
+    let index = 0;
+    const more = document.createElement("button");
+    more.textContent = "Показати ще";
+    more.onclick = () => {
+      more.remove();
+      const end = Math.min(index + 40, sides[i].length);
+      for (; index < end; index++) {
+        const c = sides[i][index];
+        const row = document.createElement("button");
+        row.className = "diff-commit";
+        row.style.setProperty("--c", color);
+        row.append(
+          part("code", c.hash.slice(0, 7)),
+          part("span", c.subject),
+          part("small", new Date(c.date).toLocaleDateString("uk-UA")),
+        );
+        row.onclick = () => {
+          closeCard();
+          void showCard(row, c, true);
+        };
+        list.append(row);
+      }
+      if (index < sides[i].length) list.append(more);
+    };
+    if (sides[i].length !== counts[i])
+      list.append(part("p", "Історія змінилася. Натисніть «Оновити»."));
+    else if (!counts[i])
+      list.append(part("p", "Усі коміти вже є з іншого боку."));
+    else more.click();
+    col.append(head, list);
+    panel.append(col);
+  });
+  panel.hidden = false;
+}
 async function focusHistory(s: Snapshot, active: TreeInfo, t: Target) {
+  el("differences").hidden = true;
+  el("differences").replaceChildren();
   const id = ++generation;
   closeCard();
   map.replaceChildren();
@@ -576,17 +678,38 @@ async function focusHistory(s: Snapshot, active: TreeInfo, t: Target) {
       path.style.pointerEvents = "stroke";
       path.style.cursor = "pointer";
       const inspect = (e: MouseEvent, lock = false) =>
-        showEdge(e, lock, item.hash + color, color, branchName(item), tip, () =>
-          [
-            "path" in item
-              ? "Папка · " + item.path + "\nЗмін: " + item.changes.length
-              : "Вільна гілка",
-            summary.textContent,
-            comparison
-              ? "Унікальних комітів · " +
-                comparison.counts[item === active ? 0 : 1]
-              : "",
-          ].join("\n"),
+        showEdge(
+          e,
+          lock,
+          item.hash + color,
+          color,
+          branchName(item),
+          tip,
+          () => {
+            const panel = part("div", "", "edge-details");
+            panel.append(
+              detailRow(
+                "Стан",
+                summary.querySelector("strong")?.textContent ||
+                  summary.textContent ||
+                  "",
+              ),
+            );
+            if ("path" in item)
+              panel.append(
+                detailRow("Папка", item.path),
+                detailRow("Зміни", String(item.changes.length)),
+              );
+            else panel.append(graphKey(false, "Вільна гілка"));
+            if (comparison)
+              panel.append(
+                detailRow(
+                  "Лише тут",
+                  String(comparison.counts[item === active ? 0 : 1]),
+                ),
+              );
+            return panel;
+          },
         );
       path.addEventListener("pointerenter", (e) => inspect(e as PointerEvent));
       path.addEventListener("pointerleave", deferClose);
@@ -624,7 +747,7 @@ async function focusHistory(s: Snapshot, active: TreeInfo, t: Target) {
     );
     if ("path" in item) box.append(part("code", branchName(item)));
     box.append(part("small", label));
-    box.title =
+    box.dataset.hint =
       "path" in item ? item.path + "\n" + branchName(item) : item.branch;
     place(box, a, b, color);
   }
@@ -640,7 +763,7 @@ async function focusHistory(s: Snapshot, active: TreeInfo, t: Target) {
     }
     summary.textContent =
       (chain[0].parents.length ? "Показано останні коміти. " : "") +
-      "Виберіть іншу папку або гілку зліва, щоб побачити спільного предка.";
+      "Виберіть іншу папку чи вільну гілку зліва, щоб побачити, яких комітів бракує з кожного боку.";
     const end = 90 + 150 * (chain.length - 1);
     width = end + 420;
     height = 300;
@@ -666,19 +789,54 @@ async function focusHistory(s: Snapshot, active: TreeInfo, t: Target) {
     const { counts, bases } = comparison;
     const same = active.hash === t.hash;
     const base = bases[0];
+    function included(a: Target, b: Target, count: number) {
+      const name = (item: Target) =>
+        "«" + (item.branch || targetName(item)) + "»";
+      return (
+        name(a) +
+        " містить усі коміти " +
+        name(b) +
+        ". Додаткових комітів у " +
+        name(a) +
+        " — " +
+        count +
+        "."
+      );
+    }
     const relation = same
       ? "Обидві вказують на той самий коміт."
       : !base
         ? "Спільного предка в доступній історії не знайдено."
         : !counts[0]
-          ? "Вибрана історія містить усі коміти активної."
+          ? included(t, active, counts[1])
           : !counts[1]
-            ? "Активна історія містить усі коміти вибраної."
+            ? included(active, t, counts[0])
             : "Історії розійшлися. Кожна має власні коміти.";
-    summary.textContent =
-      relation +
-      (bases.length > 1 ? " Показано одного з кількох спільних предків." : "") +
-      (same ? "" : " Числа враховують усю доступну історію.");
+
+    const note = part(
+      "small",
+      "Незакомічені зміни не враховано",
+      "compare-note",
+    );
+    const pending = [active, t].map((item) =>
+      "path" in item && !item.error ? item.changes.length : null,
+    );
+    note.textContent +=
+      " · Активна: " +
+      (pending[0] ?? "—") +
+      " · Вибрана: " +
+      (pending[1] ?? "—");
+    summary.replaceChildren(
+      part(
+        "strong",
+        relation +
+          (bases.length > 1
+            ? " Показано одного з кількох спільних предків."
+            : ""),
+      ),
+      note,
+    );
+    showDifferences(s, active, t, counts, accent);
     width = 790;
     height = 416;
     if (base) {
