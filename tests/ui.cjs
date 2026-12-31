@@ -180,6 +180,15 @@ function manyBranches() {
   if (document.querySelectorAll(".node").length > 1000)
     throw Error("unbounded nodes");
   q("#overview").click();
+  const path = q(".path-link");
+  const rect = path.getBoundingClientRect();
+  const row = q("#foldersList .choice");
+  const beside = document.elementFromPoint(rect.right + 12, rect.top + 6);
+  if (
+    beside !== row ||
+    document.elementFromPoint(rect.left + 5, rect.top + 6) !== path
+  )
+    throw Error("only path text opens Explorer");
 }
 async function check() {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
